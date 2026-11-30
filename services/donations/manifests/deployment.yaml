@@ -1,0 +1,63 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: donations
+  labels:
+    app: donations
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: donations
+  template:
+    metadata:
+      labels:
+        app: donations
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: donations
+          image: democracy/donations
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: PORT
+              value: '3000'
+            # Local development: switched off. Enable with Stripe test values only.
+            - name: DONATIONS_ENABLED
+              value: 'false'
+          ports:
+            - containerPort: 3000
+              name: http
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 2
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ['ALL']
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            limits:
+              memory: 256Mi
+            requests:
+              cpu: 10m
+              memory: 64Mi
+      volumes:
+        - name: tmp
+          emptyDir: {}

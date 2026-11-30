@@ -1,0 +1,40 @@
+kind: Build
+name: donations
+type: container
+source:
+  path: ../../
+include:
+  - package.json
+  - pnpm-lock.yaml
+  - pnpm-workspace.yaml
+  - .npmrc
+  - services/donations/**/*
+spec:
+  dockerfile: services/donations/Dockerfile
+  targetStage: runner
+  extraFlags: ['--load']
+
+---
+kind: Deploy
+name: donations
+type: kubernetes
+dependencies: [build.donations]
+
+spec:
+  manifestTemplates:
+    - ./manifests/*
+
+  defaultTarget:
+    kind: Deployment
+    name: donations
+
+  patchResources:
+    - name: donations
+      kind: Deployment
+      patch:
+        spec:
+          template:
+            spec:
+              containers:
+                - name: donations
+                  image: ${actions.build.donations.outputs.deploymentImageId}
