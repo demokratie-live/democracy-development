@@ -17,6 +17,12 @@ export const PROCEDURE = gql`
         url
       }
       namedVote
+      customData {
+        namedPoll {
+          webId
+          setAt
+        }
+      }
       history {
         assignment
         initiator

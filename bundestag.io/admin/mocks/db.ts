@@ -15,8 +15,9 @@ type VoteResults = {
   votingRecommendation?: boolean;
   partyVotes?: PartyVote[] | null;
 };
+type NamedPoll = { webId: string; setAt: string };
 export type MockProcedure = Omit<(typeof fixtures)[number], 'customData'> & {
-  customData: { voteResults: VoteResults };
+  customData: { voteResults: VoteResults; namedPoll?: NamedPoll | null };
 };
 
 // from the API resolver: seats per party, used to fill in the main vote
@@ -111,8 +112,8 @@ export const saveCustomData = ({
     });
     voteResults = { ...voteResults, partyVotes: counted, ...sum, votingRecommendation: toggleDecision };
   }
-  // the API replaces the whole object, so does the mock
-  procedure.customData = { voteResults };
+  // the API replaces the vote results, so does the mock
+  procedure.customData = { ...procedure.customData, voteResults };
   return procedure;
 };
 
@@ -120,5 +121,31 @@ export const saveNamedPollCustomData = ({ procedureId, toggleDecision }: { proce
   const procedure = getProcedure(procedureId);
   if (!procedure) throw new Error(`Procedure ${procedureId} not found`);
   procedure.customData.voteResults.votingRecommendation = toggleDecision;
+  return procedure;
+};
+
+// like the API: the number itself or the address of the poll on bundestag.de
+const parseWebId = (input?: string | null) => {
+  const value = (input ?? '').trim();
+  if (!value) return null;
+  const id = /^\d+$/.test(value) ? value : value.match(/^https?:\/\/(?:www\.)?bundestag\.de\/\S*[?&]id=(\d+)/i)?.[1];
+  if (!id) throw new Error(`„${value}“ ist keine ID einer namentlichen Abstimmung.`);
+  return String(Number(id));
+};
+
+export const setNamedPoll = ({ procedureId, webId }: { procedureId: string; webId?: string | null }) => {
+  const procedure = getProcedure(procedureId);
+  if (!procedure) throw new Error(`Vorgang ${procedureId} nicht gefunden`);
+  const id = parseWebId(webId);
+  if (id === null) {
+    procedure.customData = { ...procedure.customData, namedPoll: null };
+    // back to what the procedure history says
+    procedure.namedVote = fixtures.find((f) => f.procedureId === procedureId)?.namedVote ?? false;
+    return procedure;
+  }
+  const owner = procedures.find((p) => p.procedureId !== procedureId && p.customData.namedPoll?.webId === id);
+  if (owner) throw new Error(`Abstimmung ${id} ist schon Vorgang ${owner.procedureId} zugeordnet`);
+  procedure.customData = { ...procedure.customData, namedPoll: { webId: id, setAt: new Date().toISOString() } };
+  procedure.namedVote = true;
   return procedure;
 };

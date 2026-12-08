@@ -12,18 +12,23 @@ export type SaveState =
   | { kind: 'invalid'; problems: string[] }
   | { kind: 'failed'; message: string };
 
-/** Posts to the save route and keeps the outcome visible until the next attempt. */
-export const useSave = () => {
+/**
+ * Posts to a save route (the vote results by default) and keeps the outcome visible until the
+ * next attempt. `save` resolves to whether it worked.
+ */
+export const useSave = (path = '/api/procedures/save') => {
   const [state, setState] = useState<SaveState>({ kind: 'idle' });
 
   const save = async (payload: Record<string, unknown>) => {
     setState({ kind: 'saving' });
     try {
-      await axiosClient.post('/api/procedures/save', payload);
+      await axiosClient.post(path, payload);
       setState({ kind: 'saved' });
+      return true;
     } catch (err) {
       console.error('Error:', err);
       setState({ kind: 'failed', message: errorMessage(err) });
+      return false;
     }
   };
 
