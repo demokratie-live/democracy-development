@@ -18,7 +18,7 @@ type Props = {
   voteDate?: string | null;
   customData?: {
     voteResults?: { yes?: number | null; no?: number | null; abstination?: number | null } | null;
-    clearedVoteDate?: string | null;
+    clearedVoteDates?: (string | null)[] | null;
   } | null;
   importantDocuments?: Document[] | null;
   plenaryProtocols: ProtocolEntry[];
@@ -111,7 +111,7 @@ export const ProcedureHeader: React.FC<Props> = ({
           <VoteDateControl
             procedureId={procedureId}
             voteDate={voteDate}
-            clearedVoteDate={customData?.clearedVoteDate}
+            clearedVoteDates={customData?.clearedVoteDates}
             onChange={onVoteDateChange}
           />
         </Fact>

@@ -17,7 +17,7 @@ type VoteResults = {
 };
 type NamedPoll = { webId: string; setAt: string; importedAt?: string | null; swap?: boolean | null };
 export type MockProcedure = Omit<(typeof fixtures)[number], 'customData'> & {
-  customData: { voteResults: VoteResults; namedPoll?: NamedPoll | null; clearedVoteDate?: string | null };
+  customData: { voteResults: VoteResults; namedPoll?: NamedPoll | null; clearedVoteDates?: string[] };
 };
 
 // from the API resolver: seats per party, used to fill in the main vote
@@ -187,14 +187,13 @@ export const setNamedPoll = ({ procedureId, webId }: { procedureId: string; webI
   return procedure;
 };
 
-// like the API: a removed vote date blocks the import until a later one; undo puts it back
+// like the API: removed vote dates block the import until a later one; undo puts back the latest
 export const clearVoteDate = ({ procedureId }: { procedureId: string }) => {
   const procedure = getProcedure(procedureId);
   if (!procedure) throw new Error(`Vorgang ${procedureId} nicht gefunden`);
   if (!procedure.voteDate) throw new Error(`Vorgang ${procedureId} hat kein Abstimmungsdatum`);
-  const previous = procedure.customData.clearedVoteDate;
-  const cleared = previous && Date.parse(previous) > Date.parse(procedure.voteDate) ? previous : procedure.voteDate;
-  procedure.customData = { ...procedure.customData, clearedVoteDate: cleared };
+  const cleared = procedure.customData.clearedVoteDates ?? [];
+  procedure.customData = { ...procedure.customData, clearedVoteDates: [...new Set([...cleared, procedure.voteDate])] };
   procedure.voteDate = null;
   return procedure;
 };
@@ -202,9 +201,12 @@ export const clearVoteDate = ({ procedureId }: { procedureId: string }) => {
 export const restoreVoteDate = ({ procedureId }: { procedureId: string }) => {
   const procedure = getProcedure(procedureId);
   if (!procedure) throw new Error(`Vorgang ${procedureId} nicht gefunden`);
-  const cleared = procedure.customData.clearedVoteDate;
-  if (!cleared) throw new Error(`Vorgang ${procedureId} hat kein gelöschtes Abstimmungsdatum`);
-  if (!procedure.voteDate) procedure.voteDate = cleared;
-  procedure.customData = { ...procedure.customData, clearedVoteDate: null };
+  const cleared = [...(procedure.customData.clearedVoteDates ?? [])].sort();
+  if (!cleared.length) throw new Error(`Vorgang ${procedureId} hat kein gelöschtes Abstimmungsdatum`);
+  if (procedure.voteDate) {
+    throw new Error(`Vorgang ${procedureId} hat inzwischen ein Abstimmungsdatum; die gelöschten bleiben gelöscht`);
+  }
+  procedure.voteDate = cleared.pop()!;
+  procedure.customData = { ...procedure.customData, clearedVoteDates: cleared };
   return procedure;
 };

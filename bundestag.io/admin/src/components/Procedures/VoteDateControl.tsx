@@ -8,19 +8,22 @@ import { formatDate } from './todo';
 type Props = {
   procedureId: string;
   voteDate?: string | null;
-  /** vote date removed by hand as wrong */
-  clearedVoteDate?: string | null;
+  /** vote dates removed by hand as wrong */
+  clearedVoteDates?: (string | null)[] | null;
   /** called after a successful change, e.g. to load the procedure again */
   onChange?: () => void;
 };
 
 /**
- * Removes a wrong vote date. The import then only sets a vote date at least one day later,
- * so the wrong one never comes back. Undo puts it back.
+ * Removes a wrong vote date. The import then only sets a vote date at least one day after every
+ * removed one, so a wrong date never comes back. Undo puts back the latest removed date, and only
+ * while the procedure has no other date.
  */
-export const VoteDateControl: React.FC<Props> = ({ procedureId, voteDate, clearedVoteDate, onChange }) => {
+export const VoteDateControl: React.FC<Props> = ({ procedureId, voteDate, clearedVoteDates, onChange }) => {
   const { state, save } = useSave('/api/procedures/vote-date');
   const busy = state.kind === 'saving';
+  const cleared = (clearedVoteDates ?? []).filter((d): d is string => Boolean(d)).sort();
+  const latest = cleared.at(-1);
 
   const run = async (action: 'clear' | 'restore') => {
     if (await save({ procedureId, action })) {
@@ -44,20 +47,25 @@ export const VoteDateControl: React.FC<Props> = ({ procedureId, voteDate, cleare
           Datum löschen
         </Button>
       )}
-      {clearedVoteDate && (
+      {latest && (
         <p className="text-xs text-muted-foreground">
-          {formatDate(clearedVoteDate)} gelöscht, der Import setzt nur ein späteres Datum.{' '}
-          <Button
-            type="button"
-            variant="link"
-            size="sm"
-            className="h-auto p-0 text-xs"
-            disabled={busy}
-            onClick={() => run('restore')}
-          >
-            <Undo2 aria-hidden className="size-3" />
-            Rückgängig
-          </Button>
+          {cleared.map(formatDate).join(', ')} gelöscht, der Import setzt nur ein späteres Datum.
+          {!voteDate && (
+            <>
+              {' '}
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="h-auto p-0 text-xs"
+                disabled={busy}
+                onClick={() => run('restore')}
+              >
+                <Undo2 aria-hidden className="size-3" />
+                {formatDate(latest)} zurückholen
+              </Button>
+            </>
+          )}
         </p>
       )}
       {state.kind === 'failed' && <SaveStatus state={state} />}

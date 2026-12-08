@@ -38,15 +38,35 @@ describe('VoteDateControl', () => {
     expect(post).not.toHaveBeenCalled();
   });
 
-  it('shows the removed date and puts it back', async () => {
+  it('shows the removed dates and puts the latest back', async () => {
     const onChange = vi.fn();
-    render(<VoteDateControl procedureId="340627" clearedVoteDate="2026-11-06T00:00:00.000Z" onChange={onChange} />);
+    render(
+      <VoteDateControl
+        procedureId="340627"
+        clearedVoteDates={['2026-11-26T00:00:00.000Z', '2026-11-06T00:00:00.000Z']}
+        onChange={onChange}
+      />,
+    );
 
     expect(screen.queryByRole('button', { name: 'Datum löschen' })).toBeNull();
-    expect(screen.getByText(/6\.11\.2026 gelöscht, der Import setzt nur ein späteres Datum/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Rückgängig' }));
+    expect(
+      screen.getByText(/6\.11\.2026, 26\.11\.2026 gelöscht, der Import setzt nur ein späteres Datum/),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '26.11.2026 zurückholen' }));
     await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
     expect(post).toHaveBeenCalledWith('/api/procedures/vote-date', { procedureId: '340627', action: 'restore' });
+  });
+
+  it('offers no undo while the procedure has a date', () => {
+    render(
+      <VoteDateControl
+        procedureId="340627"
+        voteDate="2026-11-26T00:00:00.000Z"
+        clearedVoteDates={['2026-11-06T00:00:00.000Z']}
+      />,
+    );
+    expect(screen.getByText(/6\.11\.2026 gelöscht/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /zurückholen/ })).toBeNull();
   });
 
   it('shows why it failed', async () => {
