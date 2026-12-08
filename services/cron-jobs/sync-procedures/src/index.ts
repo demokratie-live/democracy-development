@@ -172,7 +172,8 @@ const importProcedures = async (bIoProcedure: ProcedureUpdates_procedureUpdates_
 
   // An editor removed the vote date as wrong: drop it here too, and do not take week and year
   // from the session that produced it
-  const voteDateRemovedByHand = !bIoProcedure.voteDate && Boolean(bIoProcedure.customData?.clearedVoteDate);
+  const voteDateRemovedByHand =
+    !bIoProcedure.voteDate && (bIoProcedure.customData?.clearedVoteDates?.length ?? 0) > 0;
 
   // Extract Session info
   if (bIoProcedure.sessions && !voteDateRemovedByHand) {
@@ -201,7 +202,9 @@ const importProcedures = async (bIoProcedure: ProcedureUpdates_procedureUpdates_
 
   return ProcedureModel.findOneAndUpdate(
     { procedureId: importProcedure.procedureId },
-    voteDateRemovedByHand ? { $set: changes, $unset: { voteDate: 1, voteWeek: 1, voteYear: 1 } } : changes,
+    voteDateRemovedByHand
+      ? { $set: changes, $unset: { voteDate: 1, voteWeek: 1, voteYear: 1, sessionTOPHeading: 1 } }
+      : changes,
     {
       upsert: true,
       new: true,

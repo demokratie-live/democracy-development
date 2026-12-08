@@ -66,7 +66,7 @@ describe('removing a wrong vote date', () => {
     expect(screen.getByText(/6\.11\.2026 gelöscht, der Import setzt nur ein späteres Datum/)).toBeTruthy();
     expect(screen.getByText('Abstimmung steht aus')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Rückgängig' }));
+    fireEvent.click(screen.getByRole('button', { name: '6.11.2026 zurückholen' }));
     expect(await screen.findByText('Ergebnis fehlt')).toBeTruthy();
     expect(screen.queryByText(/gelöscht, der Import/)).toBeNull();
   });

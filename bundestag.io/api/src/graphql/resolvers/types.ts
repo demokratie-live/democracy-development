@@ -385,7 +385,7 @@ export type ProcedureCustomData = {
   title?: Maybe<Scalars['String']>;
   voteResults?: Maybe<VoteResults>;
   namedPoll?: Maybe<ProcedureNamedPoll>;
-  clearedVoteDate?: Maybe<Scalars['Date']>;
+  clearedVoteDates?: Maybe<Array<Maybe<Scalars['Date']>>>;
 };
 
 export type ProcedureNamedPoll = {
@@ -1254,7 +1254,11 @@ export type ProcedureCustomDataResolvers<
   title?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   voteResults?: Resolver<Maybe<ResolversTypes['VoteResults']>, ParentType, ContextType>;
   namedPoll?: Resolver<Maybe<ResolversTypes['ProcedureNamedPoll']>, ParentType, ContextType>;
-  clearedVoteDate?: Resolver<Maybe<ResolversTypes['Date']>, ParentType, ContextType>;
+  clearedVoteDates?: Resolver<
+    Maybe<Array<Maybe<ResolversTypes['Date']>>>,
+    ParentType,
+    ContextType
+  >;
   __isTypeOf?: IsTypeOfResolverFn<ParentType>;
 };
 
