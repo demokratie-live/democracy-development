@@ -11,6 +11,7 @@ import {
   listProcedures,
   saveCustomData,
   saveNamedPollCustomData,
+  setNamedPoll,
 } from './db';
 
 const SDL_DIR = path.resolve(__dirname, '../../api/src/graphql/schemas');
@@ -60,6 +61,7 @@ const rootValue = {
   saveProcedureCustomData: (args: Parameters<typeof saveCustomData>[0]) => saveCustomData(args),
   saveProcedurenamedPollCustomData: (args: Parameters<typeof saveNamedPollCustomData>[0]) =>
     saveNamedPollCustomData(args),
+  setProcedureNamedPoll: (args: Parameters<typeof setNamedPoll>[0]) => setNamedPoll(args),
 };
 
 export const execute = (query: string, variables?: Record<string, unknown>) =>
