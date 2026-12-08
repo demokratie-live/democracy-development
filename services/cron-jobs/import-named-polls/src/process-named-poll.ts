@@ -21,14 +21,21 @@ export const processNamedPoll = async (data: PollUserData) => {
   const documentIdsRegexp = /(\d{2}\/\d{2,6})/g;
   const documentIds = [...new Set([...data.description.matchAll(documentIdsRegexp)].map((m) => m[1]))];
 
-  if (documentIds.length === 0) {
+  // A poll assigned by hand in the admin always belongs to that procedure
+  const assignedProcedure = await ProcedureModel.findOne({ 'customData.namedPoll.webId': data.id });
+
+  if (documentIds.length === 0 && !assignedProcedure) {
     console.warn(`\n[Cronjob][${CRON_NAME}] no documents on poll ${data.url}`);
     return;
   }
 
   let procedures;
+  if (assignedProcedure) {
+    procedures = [assignedProcedure];
+    procedureId = assignedProcedure.procedureId;
+  }
   // Only match those which are not an Änderungsantrag
-  if (
+  else if (
     data.title.search(NAMEDPOLL_DEFINITIONS.TITLE.FIND_AENDERUNGSANTRAG_OR_ENTSCHLIESSUNGSANTRAG_OR_EINSPRUCH) === -1 &&
     data.description.search(
       NAMEDPOLL_DEFINITIONS.DESCRIPTION.FIND_AENDERUNGSANTRAG_OR_ENTSCHLIESSUNGSANTRAG_OR_EINSPRUCH,
@@ -38,6 +45,8 @@ export const processNamedPoll = async (data: PollUserData) => {
 
     // Find matching Procedures
     procedures = await ProcedureModel.find({
+      // a procedure with a poll assigned by hand gets no other poll automatically
+      'customData.namedPoll.webId': null,
       importantDocuments: {
         $elemMatch: { type: { $in: ['Antrag', 'Gesetzentwurf'] }, number: { $in: documentIds } },
       },
@@ -205,7 +214,11 @@ export const processNamedPoll = async (data: PollUserData) => {
       customData.voteResults.votingDocument = VotingDocument.RecommendedDecision;
     }
 
-    await ProcedureModel.findOneAndUpdate({ procedureId }, { customData });
+    // only the vote results: customData also holds the hand-assigned poll and a custom title
+    await ProcedureModel.findOneAndUpdate(
+      { procedureId },
+      { $set: { 'customData.voteResults': customData.voteResults } },
+    );
 
     // Handle inverse vote direction
     const inverseVoteDirection =
