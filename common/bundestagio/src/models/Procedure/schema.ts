@@ -59,6 +59,11 @@ export interface IProcedure extends MDocument, SchemaTimestampsConfig {
        */
       swap?: boolean | null;
     };
+    /**
+     * Vote date an editor removed in the admin as wrong. The conference week import only sets a
+     * vote date at least one day after it.
+     */
+    clearedVoteDate?: Date | null;
   };
 }
 
@@ -166,6 +171,7 @@ const ProcedureSchema = new Schema(
         importedAt: { type: Date, es_indexed: false },
         swap: { type: Boolean, es_indexed: false },
       },
+      clearedVoteDate: { type: Date, es_indexed: false },
     },
   },
   { timestamps: true },

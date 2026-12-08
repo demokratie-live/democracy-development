@@ -75,7 +75,7 @@ const Procedure: React.FC = () => {
   return (
     <Layout title={title}>
       <BackLink />
-      <ProcedureHeader {...data.procedure} plenaryProtocols={plenaryProtocols} />
+      <ProcedureHeader {...data.procedure} plenaryProtocols={plenaryProtocols} onVoteDateChange={() => refetch()} />
 
       {!namedVote && (
         <section aria-labelledby="passages-heading" className="mt-6">
