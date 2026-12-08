@@ -76,6 +76,22 @@ export async function fetchRecentConferenceWeeks(limit = 5): Promise<IConference
     .lean();
 }
 
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Pure function: Filter that keeps procedures whose vote date an editor removed as wrong
+ * (customData.clearedVoteDate), unless this vote date is at least one day later. So a wrong
+ * date never comes back, but a vote that really takes place later still gets its date.
+ */
+export function onlyAfterClearedVoteDate(voteDate: Date) {
+  return {
+    $or: [
+      { 'customData.clearedVoteDate': null },
+      { 'customData.clearedVoteDate': { $lte: new Date(voteDate.getTime() - ONE_DAY_MS) } },
+    ],
+  };
+}
+
 /**
  * Database access: Updates procedures with a specific vote date
  */
@@ -83,7 +99,10 @@ export async function updateProceduresVoteDate(
   procedureIds: string[],
   voteDate: Date,
 ): Promise<{ modifiedCount: number; matchedCount: number }> {
-  const result = await ProcedureModel.updateMany({ procedureId: { $in: procedureIds } }, { $set: { voteDate } });
+  const result = await ProcedureModel.updateMany(
+    { procedureId: { $in: procedureIds }, ...onlyAfterClearedVoteDate(voteDate) },
+    { $set: { voteDate } },
+  );
 
   return {
     modifiedCount: result.modifiedCount,

@@ -569,6 +569,45 @@ const ProcedureResolvers: Resolvers = {
       await NamedPollModel.updateOne({ webId: id }, { $set: { procedureId } });
       return ProcedureModel.findOne({ procedureId });
     },
+    clearProcedureVoteDate: async (_parent, { procedureId }, { ProcedureModel }) => {
+      const procedure = await ProcedureModel.findOne({ procedureId });
+      if (!procedure) {
+        throw new Error(`Vorgang ${procedureId} nicht gefunden`);
+      }
+      if (!procedure.voteDate) {
+        throw new Error(`Vorgang ${procedureId} hat kein Abstimmungsdatum`);
+      }
+      // removed twice: the later date blocks the import
+      const previous = procedure.customData?.clearedVoteDate;
+      const clearedVoteDate =
+        previous && new Date(previous) > new Date(procedure.voteDate)
+          ? previous
+          : procedure.voteDate;
+      await ProcedureModel.updateOne(
+        { procedureId },
+        { $unset: { voteDate: 1 }, $set: { 'customData.clearedVoteDate': clearedVoteDate } },
+      );
+      return ProcedureModel.findOne({ procedureId });
+    },
+    restoreProcedureVoteDate: async (_parent, { procedureId }, { ProcedureModel }) => {
+      const procedure = await ProcedureModel.findOne({ procedureId });
+      if (!procedure) {
+        throw new Error(`Vorgang ${procedureId} nicht gefunden`);
+      }
+      const clearedVoteDate = procedure.customData?.clearedVoteDate;
+      if (!clearedVoteDate) {
+        throw new Error(`Vorgang ${procedureId} hat kein gelöschtes Abstimmungsdatum`);
+      }
+      await ProcedureModel.updateOne(
+        { procedureId },
+        {
+          $unset: { 'customData.clearedVoteDate': 1 },
+          // a later date set by the import in the meantime stays
+          ...(procedure.voteDate ? {} : { $set: { voteDate: clearedVoteDate } }),
+        },
+      );
+      return ProcedureModel.findOne({ procedureId });
+    },
   },
 
   Procedure: {

@@ -385,6 +385,7 @@ export type ProcedureCustomData = {
   title?: Maybe<Scalars['String']>;
   voteResults?: Maybe<VoteResults>;
   namedPoll?: Maybe<ProcedureNamedPoll>;
+  clearedVoteDate?: Maybe<Scalars['Date']>;
 };
 
 export type ProcedureNamedPoll = {
@@ -487,6 +488,8 @@ export type Mutation = {
   saveProcedureCustomData?: Maybe<Procedure>;
   saveProcedurenamedPollCustomData?: Maybe<Procedure>;
   setProcedureNamedPoll?: Maybe<Procedure>;
+  clearProcedureVoteDate?: Maybe<Procedure>;
+  restoreProcedureVoteDate?: Maybe<Procedure>;
   scrapeProcedures?: Maybe<Scalars['Boolean']>;
   signIn?: Maybe<User>;
 };
@@ -507,6 +510,14 @@ export type MutationSaveProcedurenamedPollCustomDataArgs = {
 export type MutationSetProcedureNamedPollArgs = {
   procedureId: Scalars['String'];
   webId?: Maybe<Scalars['String']>;
+};
+
+export type MutationClearProcedureVoteDateArgs = {
+  procedureId: Scalars['String'];
+};
+
+export type MutationRestoreProcedureVoteDateArgs = {
+  procedureId: Scalars['String'];
 };
 
 export type MutationScrapeProceduresArgs = {
@@ -1243,6 +1254,7 @@ export type ProcedureCustomDataResolvers<
   title?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   voteResults?: Resolver<Maybe<ResolversTypes['VoteResults']>, ParentType, ContextType>;
   namedPoll?: Resolver<Maybe<ResolversTypes['ProcedureNamedPoll']>, ParentType, ContextType>;
+  clearedVoteDate?: Resolver<Maybe<ResolversTypes['Date']>, ParentType, ContextType>;
   __isTypeOf?: IsTypeOfResolverFn<ParentType>;
 };
 
@@ -1395,6 +1407,18 @@ export type MutationResolvers<
     ParentType,
     ContextType,
     RequireFields<MutationSetProcedureNamedPollArgs, 'procedureId'>
+  >;
+  clearProcedureVoteDate?: Resolver<
+    Maybe<ResolversTypes['Procedure']>,
+    ParentType,
+    ContextType,
+    RequireFields<MutationClearProcedureVoteDateArgs, 'procedureId'>
+  >;
+  restoreProcedureVoteDate?: Resolver<
+    Maybe<ResolversTypes['Procedure']>,
+    ParentType,
+    ContextType,
+    RequireFields<MutationRestoreProcedureVoteDateArgs, 'procedureId'>
   >;
   scrapeProcedures?: Resolver<
     Maybe<ResolversTypes['Boolean']>,
