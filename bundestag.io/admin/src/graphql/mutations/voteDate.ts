@@ -4,7 +4,7 @@ const FIELDS = `
   procedureId
   voteDate
   customData {
-    clearedVoteDate
+    clearedVoteDates
   }
 `;
 

@@ -2,49 +2,66 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { graphql } from 'graphql';
 import { buildSchema } from '../index';
 
-const CLEAR = `mutation { clearProcedureVoteDate(procedureId: "340627") { procedureId voteDate customData { clearedVoteDate } } }`;
-const RESTORE = `mutation { restoreProcedureVoteDate(procedureId: "340627") { procedureId voteDate customData { clearedVoteDate } } }`;
+const FIELDS = 'procedureId voteDate customData { clearedVoteDates }';
+const CLEAR = `mutation { clearProcedureVoteDate(procedureId: "340627") { ${FIELDS} } }`;
+const RESTORE = `mutation { restoreProcedureVoteDate(procedureId: "340627") { ${FIELDS} } }`;
 
-type Stored = {
+type Procedure = {
   procedureId: string;
   history: unknown[];
   voteDate?: Date | null;
-  customData: Record<string, unknown>;
+  customData: { voteResults?: object; clearedVoteDates?: Date[] };
 };
 
-const createContext = (headers: Record<string, string>, stored: Partial<Stored> = {}) => {
-  let procedure: Stored = {
+const same = (a: unknown, b: unknown) =>
+  a instanceof Date && b instanceof Date
+    ? a.getTime() === b.getTime()
+    : (a ?? null) === (b ?? null);
+
+// one procedure in memory; evaluates the filters and operators the resolver sends
+const setup = (headers: Record<string, string>, start: Partial<Procedure> = {}) => {
+  const doc: Procedure = {
     procedureId: '340627',
     history: [],
     customData: { voteResults: {} },
-    ...stored,
+    ...start,
   };
   const ProcedureModel = {
-    findOne: vi.fn(async () => procedure),
+    doc,
+    findOne: vi.fn(async () => structuredClone(doc)),
     updateOne: vi.fn(
       async (
-        _filter: unknown,
-        update: { $set?: Record<string, unknown>; $unset?: Record<string, 1> },
+        filter: Record<string, unknown>,
+        update: {
+          $set?: Record<string, Date>;
+          $unset?: object;
+          $addToSet?: object;
+          $pull?: object;
+        },
       ) => {
-        const next = { ...procedure, customData: { ...procedure.customData } };
-        Object.keys(update.$unset ?? {}).forEach((path) => {
-          if (path === 'voteDate') next.voteDate = null;
-          if (path === 'customData.clearedVoteDate') delete next.customData.clearedVoteDate;
-        });
-        Object.entries(update.$set ?? {}).forEach(([path, value]) => {
-          if (path === 'voteDate') next.voteDate = value as Date;
-          if (path === 'customData.clearedVoteDate') next.customData.clearedVoteDate = value;
-        });
-        procedure = next;
-        return {};
+        const matches = Object.entries(filter).every(([key, value]) =>
+          same(doc[key as keyof Procedure], value),
+        );
+        if (!matches) return { matchedCount: 0, modifiedCount: 0 };
+        if (update.$unset && 'voteDate' in update.$unset) doc.voteDate = null;
+        if (update.$set?.voteDate) doc.voteDate = update.$set.voteDate;
+        const list = doc.customData.clearedVoteDates ?? [];
+        const added = update.$addToSet?.['customData.clearedVoteDates'];
+        if (added && !list.some((d) => same(d, added))) list.push(added);
+        const pulled = update.$pull?.['customData.clearedVoteDates'];
+        doc.customData.clearedVoteDates = pulled ? list.filter((d) => !same(d, pulled)) : list;
+        return { matchedCount: 1, modifiedCount: 1 };
       },
     ),
   };
-  return { contextValue: { req: { headers }, ProcedureModel }, ProcedureModel };
+  return { contextValue: { req: { headers }, ProcedureModel }, ProcedureModel, doc };
 };
+const run = (source: string, contextValue: object) =>
+  graphql({ schema: buildSchema(), source, contextValue });
 
 const AUTH = { 'bio-auth-token': 'test-token' };
 const NOV_6 = new Date('2026-11-06T00:00:00.000Z');
+const NOV_26 = new Date('2026-11-26T00:00:00.000Z');
 
 describe('vote date removed by hand', () => {
   const originalEnvToken = process.env.BIO_EDIT_TOKEN;
@@ -56,72 +73,65 @@ describe('vote date removed by hand', () => {
   });
 
   it('rejects without token', async () => {
-    const { contextValue, ProcedureModel } = createContext({}, { voteDate: NOV_6 });
-    const result = await graphql({ schema: buildSchema(), source: CLEAR, contextValue });
+    const { contextValue, ProcedureModel } = setup({}, { voteDate: NOV_6 });
+    const result = await run(CLEAR, contextValue);
     expect(result.errors?.[0]?.message).toBe('You do not have enough permissions!');
     expect(ProcedureModel.updateOne).not.toHaveBeenCalled();
   });
 
   it('removes the vote date and remembers it as blocked', async () => {
-    const { contextValue, ProcedureModel } = createContext(AUTH, { voteDate: NOV_6 });
-    const result = await graphql({ schema: buildSchema(), source: CLEAR, contextValue });
-
+    const { contextValue, doc } = setup(AUTH, { voteDate: NOV_6 });
+    const result = await run(CLEAR, contextValue);
     expect(result.errors).toBeUndefined();
-    expect(ProcedureModel.updateOne).toHaveBeenCalledWith(
-      { procedureId: '340627' },
-      { $unset: { voteDate: 1 }, $set: { 'customData.clearedVoteDate': NOV_6 } },
-    );
-    expect(result.data?.clearProcedureVoteDate).toMatchObject({ voteDate: null });
+    expect(doc.voteDate).toBeNull();
+    expect(doc.customData.clearedVoteDates).toEqual([NOV_6]);
   });
 
-  it('keeps the later of two removed dates', async () => {
-    const later = new Date('2026-11-26T00:00:00.000Z');
-    const { contextValue, ProcedureModel } = createContext(AUTH, {
-      voteDate: NOV_6,
-      customData: { clearedVoteDate: later },
+  it('removed, later date set, removed again, undone: the first wrong date stays blocked', async () => {
+    const { contextValue, doc } = setup(AUTH, { voteDate: NOV_6 });
+    await run(CLEAR, contextValue);
+    doc.voteDate = NOV_26; // the import sets a later date
+    await run(CLEAR, contextValue);
+    expect(doc.customData.clearedVoteDates).toEqual([NOV_6, NOV_26]);
+
+    const result = await run(RESTORE, contextValue);
+    expect(result.errors).toBeUndefined();
+    expect(doc.voteDate).toEqual(NOV_26);
+    expect(doc.customData.clearedVoteDates).toEqual([NOV_6]);
+  });
+
+  it('refuses to undo while the procedure has a vote date', async () => {
+    const { contextValue, doc } = setup(AUTH, {
+      voteDate: NOV_26,
+      customData: { clearedVoteDates: [NOV_6] },
     });
-    await graphql({ schema: buildSchema(), source: CLEAR, contextValue });
-    expect(ProcedureModel.updateOne.mock.calls[0][1]).toEqual({
-      $unset: { voteDate: 1 },
-      $set: { 'customData.clearedVoteDate': later },
-    });
+    const result = await run(RESTORE, contextValue);
+    expect(result.errors?.[0]?.message).toMatch(/hat inzwischen ein Abstimmungsdatum/);
+    expect(doc.voteDate).toEqual(NOV_26);
+    expect(doc.customData.clearedVoteDates).toEqual([NOV_6]);
+  });
+
+  it('does not remove a date the import set after the page was loaded', async () => {
+    const { contextValue, ProcedureModel, doc } = setup(AUTH, { voteDate: NOV_26 });
+    // the resolver still reads the old date
+    ProcedureModel.findOne.mockResolvedValueOnce({ ...structuredClone(doc), voteDate: NOV_6 });
+    const result = await run(CLEAR, contextValue);
+    expect(result.errors?.[0]?.message).toBe(
+      'Das Abstimmungsdatum hat sich inzwischen geändert. Bitte neu laden.',
+    );
+    expect(doc.voteDate).toEqual(NOV_26);
   });
 
   it('refuses a procedure without vote date', async () => {
-    const { contextValue, ProcedureModel } = createContext(AUTH, { voteDate: null });
-    const result = await graphql({ schema: buildSchema(), source: CLEAR, contextValue });
+    const { contextValue, ProcedureModel } = setup(AUTH, { voteDate: null });
+    const result = await run(CLEAR, contextValue);
     expect(result.errors?.[0]?.message).toBe('Vorgang 340627 hat kein Abstimmungsdatum');
     expect(ProcedureModel.updateOne).not.toHaveBeenCalled();
   });
 
-  it('restores the removed date when no other is set', async () => {
-    const { contextValue, ProcedureModel } = createContext(AUTH, {
-      voteDate: null,
-      customData: { clearedVoteDate: NOV_6 },
-    });
-    const result = await graphql({ schema: buildSchema(), source: RESTORE, contextValue });
-    expect(result.errors).toBeUndefined();
-    expect(ProcedureModel.updateOne).toHaveBeenCalledWith(
-      { procedureId: '340627' },
-      { $unset: { 'customData.clearedVoteDate': 1 }, $set: { voteDate: NOV_6 } },
-    );
-  });
-
-  it('keeps a later date the import set in the meantime', async () => {
-    const later = new Date('2026-11-26T00:00:00.000Z');
-    const { contextValue, ProcedureModel } = createContext(AUTH, {
-      voteDate: later,
-      customData: { clearedVoteDate: NOV_6 },
-    });
-    await graphql({ schema: buildSchema(), source: RESTORE, contextValue });
-    expect(ProcedureModel.updateOne.mock.calls[0][1]).toEqual({
-      $unset: { 'customData.clearedVoteDate': 1 },
-    });
-  });
-
-  it('refuses to restore when nothing was removed', async () => {
-    const { contextValue } = createContext(AUTH, { voteDate: NOV_6 });
-    const result = await graphql({ schema: buildSchema(), source: RESTORE, contextValue });
+  it('refuses to undo when nothing was removed', async () => {
+    const { contextValue } = setup(AUTH, { voteDate: null });
+    const result = await run(RESTORE, contextValue);
     expect(result.errors?.[0]?.message).toBe('Vorgang 340627 hat kein gelöschtes Abstimmungsdatum');
   });
 });

@@ -24,7 +24,7 @@ export const PROCEDURE = gql`
           importedAt
           swap
         }
-        clearedVoteDate
+        clearedVoteDates
       }
       history {
         assignment

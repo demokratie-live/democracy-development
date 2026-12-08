@@ -49,7 +49,7 @@ export default gql`
         voteDate
         voteEnd
         customData {
-          clearedVoteDate
+          clearedVoteDates
           voteResults {
             yes
             no

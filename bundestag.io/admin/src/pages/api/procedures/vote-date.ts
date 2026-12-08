@@ -13,7 +13,7 @@ const voteDate = async (req, res) => {
   }
 
   const { procedureId, action } = req.body ?? {};
-  if (!procedureId || !(action in MUTATIONS)) {
+  if (!procedureId || !Object.hasOwn(MUTATIONS, action)) {
     return res.status(400).send('procedureId und action (clear oder restore) nötig');
   }
 
