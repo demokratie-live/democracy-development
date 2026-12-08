@@ -12,6 +12,8 @@ type Props = {
   /** id of the poll on bundestag.de assigned by hand, if any */
   webId?: string | null;
   setAt?: string | null;
+  /** when the import last took the result from the poll */
+  importedAt?: string | null;
   /** called after a successful change, e.g. to load the procedure again */
   onChange?: () => void;
 };
@@ -24,7 +26,7 @@ const formatDate = (value?: string | null) =>
  * The procedure then counts as a named vote and the import takes the result from that poll,
  * without ever replacing it by another one.
  */
-export const NamedPollAssignment: React.FC<Props> = ({ procedureId, webId, setAt, onChange }) => {
+export const NamedPollAssignment: React.FC<Props> = ({ procedureId, webId, setAt, importedAt, onChange }) => {
   const [value, setValue] = useState(webId ?? '');
   const { state, save } = useSave('/api/procedures/named-poll');
   useEffect(() => setValue(webId ?? ''), [webId]);
@@ -36,6 +38,14 @@ export const NamedPollAssignment: React.FC<Props> = ({ procedureId, webId, setAt
   };
 
   const since = formatDate(setAt);
+  const imported = formatDate(importedAt);
+
+  const remove = () => {
+    const question = importedAt
+      ? `Zuordnung zu Abstimmung ${webId} entfernen? Die daraus übernommenen Stimmen werden mit entfernt.`
+      : `Zuordnung zu Abstimmung ${webId} entfernen?`;
+    if (window.confirm(question)) submit(null);
+  };
 
   return (
     <section aria-labelledby="named-poll-heading" className="mt-8 border-t pt-6">
@@ -54,8 +64,11 @@ export const NamedPollAssignment: React.FC<Props> = ({ procedureId, webId, setAt
             Abstimmung {webId} auf bundestag.de
             <ExternalLink aria-hidden className="size-3.5" />
           </a>
-          {since && <span className="text-muted-foreground"> (von Hand, am {since})</span>}. Der Import übernimmt das
-          Ergebnis aus dieser Abstimmung und ordnet dem Vorgang keine andere zu.
+          {since && <span className="text-muted-foreground"> (von Hand, am {since})</span>}.{' '}
+          {imported
+            ? `Ergebnis übernommen am ${imported}.`
+            : 'Das Ergebnis kommt mit dem nächsten Import der namentlichen Abstimmungen.'}{' '}
+          Der Import ordnet dem Vorgang keine andere Abstimmung zu.
         </p>
       ) : (
         <p className="mb-4 text-sm text-muted-foreground">
@@ -87,7 +100,7 @@ export const NamedPollAssignment: React.FC<Props> = ({ procedureId, webId, setAt
           Zuordnen
         </Button>
         {webId && (
-          <Button type="button" variant="outline" disabled={state.kind === 'saving'} onClick={() => submit(null)}>
+          <Button type="button" variant="outline" disabled={state.kind === 'saving'} onClick={remove}>
             Zuordnung entfernen
           </Button>
         )}

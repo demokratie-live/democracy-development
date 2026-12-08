@@ -14,7 +14,8 @@ export const BASE_URL = 'https://www.bundestag.de';
 export const ONLY_WEB_IDS = (process.env.ONLY_WEB_IDS ?? '')
   .split(',')
   .map((id) => id.trim())
-  .filter(Boolean);
+  .filter((id) => /^\d+$/.test(id))
+  .map((id) => String(Number(id)));
 
 export const CRAWLER_LABELS = {
   LIST: 'LIST',

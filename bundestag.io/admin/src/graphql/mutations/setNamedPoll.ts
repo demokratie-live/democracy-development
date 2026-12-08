@@ -9,6 +9,7 @@ export const SET_NAMED_POLL = gql`
         namedPoll {
           webId
           setAt
+          importedAt
         }
       }
     }

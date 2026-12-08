@@ -56,6 +56,8 @@ The procedure counts as a named vote and the named poll import takes the result 
 type ProcedureNamedPoll {
   webId: String
   setAt: Date
+  "Last time the named poll import took the result from this poll"
+  importedAt: Date
 }
 
 type VoteResults {

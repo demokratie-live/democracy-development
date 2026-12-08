@@ -3,11 +3,13 @@
  * applies the unambiguous ones on request.
  *
  *   DB_URL=… pnpm match-open-polls                       # report only, polls since WP 19 (2017-10-24)
- *   DB_URL=… pnpm match-open-polls --since=2021-10-26     # from a later date, here WP 20
+ *   DB_URL=… pnpm match-open-polls --since 2021-10-26     # from a later date, here WP 20
  *   DB_URL=… pnpm match-open-polls --apply                # assign the unambiguous ones
  *
- * An assignment is the same as the one in the admin (customData.namedPoll). Afterwards import the
- * assigned polls: ONLY_WEB_IDS=<ids from the output> pnpm start
+ * An assignment is the same as the one in the admin (customData.namedPoll). Only unambiguous matches are
+ * applied: one procedure, which has no poll yet and no other open poll. Afterwards import the
+ * assigned polls: ONLY_WEB_IDS=<ids from the output> pnpm start. The import keeps the direction
+ * and text an editor entered before.
  */
 import { NAMEDPOLL as NAMEDPOLL_DEFINITIONS } from '@democracy-deutschland/bundestag.io-definitions';
 import { mongoConnect, NamedPollModel, ProcedureModel } from '@democracy-deutschland/bundestagio-common';
@@ -17,19 +19,29 @@ const AMENDMENT = NAMEDPOLL_DEFINITIONS.TITLE.FIND_AENDERUNGSANTRAG_OR_ENTSCHLIE
 const AMENDMENT_DESCRIPTION =
   NAMEDPOLL_DEFINITIONS.DESCRIPTION.FIND_AENDERUNGSANTRAG_OR_ENTSCHLIESSUNGSANTRAG_OR_EINSPRUCH;
 
-const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}`))?.split('=')[1] ?? '';
+// --since=2021-10-26 or --since 2021-10-26
+const arg = (name: string) => {
+  const i = process.argv.findIndex((a) => a === `--${name}` || a.startsWith(`--${name}=`));
+  if (i === -1) return '';
+  return process.argv[i].includes('=') ? process.argv[i].split('=')[1] : (process.argv[i + 1] ?? '');
+};
+
+type Candidate = { procedureId: string; title: string; entered: boolean };
+type Proposal = { webId: string; line: string; candidates: Candidate[]; documentIds: string[] };
 
 const run = async () => {
   const since = new Date(arg('since') || '2017-10-24');
+  if (Number.isNaN(since.getTime())) {
+    throw new Error(`--since: kein Datum: ${arg('since')}`);
+  }
   const apply = process.argv.includes('--apply');
 
   const polls = await NamedPollModel.find({ procedureId: null, date: { $gte: since } })
     .sort({ date: 1 })
     .lean();
-  const applied: string[] = [];
   let skipped = 0;
+  const proposals: Proposal[] = [];
 
-  console.log(`${polls.length} named polls without procedure since ${since.toISOString().slice(0, 10)}\n`);
   for (const poll of polls) {
     const title = poll.title ?? '';
     const description = poll.description ?? '';
@@ -38,7 +50,7 @@ const run = async () => {
       continue;
     }
     const documentIds = [...new Set([...description.matchAll(DOCUMENT_IDS)].map((m) => m[1]))];
-    const candidates = documentIds.length
+    const found = documentIds.length
       ? await ProcedureModel.find(
           {
             'customData.namedPoll.webId': null,
@@ -49,35 +61,58 @@ const run = async () => {
           { procedureId: 1, title: 1, customData: 1 },
         ).lean()
       : [];
-
+    const candidates: Candidate[] = [];
+    for (const procedure of found) {
+      // a procedure the import already gave a poll keeps it
+      if (await NamedPollModel.exists({ procedureId: procedure.procedureId })) continue;
+      const results = procedure.customData?.voteResults;
+      candidates.push({
+        procedureId: procedure.procedureId,
+        title: procedure.title,
+        entered: Boolean(results && ((results.yes ?? 0) > 0 || (results.no ?? 0) > 0)),
+      });
+    }
     const day = poll.date ? new Date(poll.date).toISOString().slice(0, 10) : '?';
-    const head = `${poll.webId}\t${day}\t${title.slice(0, 80)}`;
+    proposals.push({
+      webId: poll.webId,
+      line: `${poll.webId}\t${day}\t${title.slice(0, 80)}`,
+      candidates,
+      documentIds,
+    });
+  }
+
+  // a procedure with several open polls (e.g. budget: Einzelpläne and Haushaltsgesetz) is for a person to decide
+  const pollsPerProcedure = new Map<string, number>();
+  proposals.forEach(({ candidates }) =>
+    candidates.forEach(({ procedureId }) =>
+      pollsPerProcedure.set(procedureId, (pollsPerProcedure.get(procedureId) ?? 0) + 1),
+    ),
+  );
+
+  console.log(`${polls.length} named polls without procedure since ${since.toISOString().slice(0, 10)}\n`);
+  const applied: string[] = [];
+  for (const { webId, line, candidates, documentIds } of proposals) {
     if (candidates.length !== 1) {
       const found = candidates.map((c) => c.procedureId).join(', ') || 'kein Vorgang';
       console.log(
-        `${head}\n\t${candidates.length > 1 ? 'mehrdeutig' : 'offen'}: ${found} (Drucksachen ${documentIds.join(', ') || '–'})`,
+        `${line}\n\t${candidates.length > 1 ? 'mehrdeutig' : 'offen'}: ${found} (Drucksachen ${documentIds.join(', ') || '–'})`,
       );
       continue;
     }
-
-    const [procedure] = candidates;
-    const results = procedure.customData?.voteResults;
-    const entered = Boolean(results && ((results.yes ?? 0) > 0 || (results.no ?? 0) > 0));
-    console.log(
-      `${head}\n\t→ ${procedure.procedureId} ${procedure.title.slice(0, 70)}${entered ? ' (Ergebnis eingetragen)' : ''}`,
-    );
-
+    const [candidate] = candidates;
+    const label = `${candidate.procedureId} ${candidate.title.slice(0, 70)}${candidate.entered ? ' (Ergebnis eingetragen)' : ''}`;
+    if ((pollsPerProcedure.get(candidate.procedureId) ?? 0) > 1) {
+      console.log(`${line}\n\tmehrere Abstimmungen zu ${label}`);
+      continue;
+    }
+    console.log(`${line}\n\t→ ${label}`);
     if (apply) {
       await ProcedureModel.updateOne(
-        { procedureId: procedure.procedureId },
-        { $set: { 'customData.namedPoll': { webId: poll.webId, setAt: new Date() } } },
+        { procedureId: candidate.procedureId },
+        { $set: { 'customData.namedPoll': { webId, setAt: new Date() } } },
       );
-      await NamedPollModel.updateMany(
-        { procedureId: procedure.procedureId, webId: { $ne: poll.webId } },
-        { $set: { procedureId: null } },
-      );
-      await NamedPollModel.updateOne({ webId: poll.webId }, { $set: { procedureId: procedure.procedureId } });
-      applied.push(poll.webId);
+      await NamedPollModel.updateOne({ webId }, { $set: { procedureId: candidate.procedureId } });
+      applied.push(webId);
     }
   }
 
