@@ -15,7 +15,7 @@ type VoteResults = {
   votingRecommendation?: boolean;
   partyVotes?: PartyVote[] | null;
 };
-type NamedPoll = { webId: string; setAt: string };
+type NamedPoll = { webId: string; setAt: string; importedAt?: string | null };
 export type MockProcedure = Omit<(typeof fixtures)[number], 'customData'> & {
   customData: { voteResults: VoteResults; namedPoll?: NamedPoll | null };
 };
@@ -128,7 +128,9 @@ export const saveNamedPollCustomData = ({ procedureId, toggleDecision }: { proce
 const parseWebId = (input?: string | null) => {
   const value = (input ?? '').trim();
   if (!value) return null;
-  const id = /^\d+$/.test(value) ? value : value.match(/^https?:\/\/(?:www\.)?bundestag\.de\/\S*[?&]id=(\d+)/i)?.[1];
+  const id = /^\d+$/.test(value)
+    ? value
+    : value.match(/^https?:\/\/(?:www\.)?bundestag\.de\/\S*[?&]id=(\d+)(?:[&#]\S*)?$/i)?.[1];
   if (!id) throw new Error(`„${value}“ ist keine ID einer namentlichen Abstimmung.`);
   return String(Number(id));
 };
@@ -137,11 +139,21 @@ export const setNamedPoll = ({ procedureId, webId }: { procedureId: string; webI
   const procedure = getProcedure(procedureId);
   if (!procedure) throw new Error(`Vorgang ${procedureId} nicht gefunden`);
   const id = parseWebId(webId);
+  const assigned = procedure.customData.namedPoll;
   if (id === null) {
+    if (!assigned) return procedure;
+    // like the API: results taken from the poll go with it
+    if (assigned.importedAt) procedure.customData = { ...procedure.customData, voteResults: {} };
     procedure.customData = { ...procedure.customData, namedPoll: null };
     // back to what the procedure history says
     procedure.namedVote = fixtures.find((f) => f.procedureId === procedureId)?.namedVote ?? false;
     return procedure;
+  }
+  if (assigned?.webId === id) return procedure;
+  if (assigned) {
+    throw new Error(
+      `Vorgang ${procedureId} ist schon Abstimmung ${assigned.webId} zugeordnet. Bitte zuerst die Zuordnung entfernen.`,
+    );
   }
   const owner = procedures.find((p) => p.procedureId !== procedureId && p.customData.namedPoll?.webId === id);
   if (owner) throw new Error(`Abstimmung ${id} ist schon Vorgang ${owner.procedureId} zugeordnet`);

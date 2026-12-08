@@ -9,48 +9,84 @@ const SET = (webId: string | null) => `
     }) {
       procedureId
       namedVote
-      customData { namedPoll { webId } }
+      customData { namedPoll { webId } voteResults { yes } }
     }
   }
 `;
 
-type Stored = { procedureId: string; history: unknown[]; customData: Record<string, unknown> };
+type Doc = Record<string, unknown> & { procedureId?: string | null; webId?: string };
 
-const createContext = (
+// a small in-memory collection that evaluates the queries the resolver sends
+const get = (doc: Doc, path: string) =>
+  path
+    .split('.')
+    .reduce<unknown>((value, key) => (value as Record<string, unknown> | undefined)?.[key], doc);
+const matches = (doc: Doc, query: Record<string, unknown>) =>
+  Object.entries(query).every(([path, cond]) => {
+    const value = get(doc, path) ?? null;
+    if (cond && typeof cond === 'object' && '$ne' in cond)
+      return value !== (cond as { $ne: unknown }).$ne;
+    return value === cond;
+  });
+const setPath = (doc: Doc, path: string, value: unknown) => {
+  const keys = path.split('.');
+  let target = doc as Record<string, unknown>;
+  keys.slice(0, -1).forEach((key) => {
+    target[key] = { ...((target[key] as object) ?? {}) };
+    target = target[key] as Record<string, unknown>;
+  });
+  if (value === undefined) delete target[keys.at(-1)!];
+  else target[keys.at(-1)!] = value;
+};
+const collection = (docs: Doc[]) => ({
+  docs,
+  findOne: vi.fn(
+    async (query: Record<string, unknown>) => docs.find((d) => matches(d, query)) ?? null,
+  ),
+  updateOne: vi.fn(
+    async (query: Record<string, unknown>, update: { $set?: object; $unset?: object }) => {
+      const doc = docs.find((d) => matches(d, query));
+      if (!doc) return {};
+      Object.entries(update.$set ?? {}).forEach(([path, value]) => setPath(doc, path, value));
+      Object.keys(update.$unset ?? {}).forEach((path) => setPath(doc, path, undefined));
+      return {};
+    },
+  ),
+  // the old mongoose API the vote result mutations still use
+  get update() {
+    return this.updateOne;
+  },
+  updateMany: vi.fn(async (query: Record<string, unknown>, update: { $set?: object }) => {
+    docs
+      .filter((d) => matches(d, query))
+      .forEach((doc) =>
+        Object.entries(update.$set ?? {}).forEach(([path, value]) => setPath(doc, path, value)),
+      );
+    return {};
+  }),
+});
+
+const setup = (
   headers: Record<string, string>,
-  { stored, owner }: { stored?: Stored; owner?: Stored | null } = {},
+  { procedures = [] as Doc[], polls = [] as Doc[] } = {},
 ) => {
-  let procedure: Stored = stored ?? {
-    procedureId: '322910',
-    history: [],
-    customData: { voteResults: {} },
-  };
-  const ProcedureModel = {
-    // the conflict check asks for another procedure holding the poll
-    findOne: vi.fn(async (query: Record<string, unknown>) =>
-      'customData.namedPoll.webId' in query ? owner ?? null : procedure,
-    ),
-    updateOne: vi.fn(
-      async (_filter: unknown, update: { $set?: Record<string, unknown>; $unset?: object }) => {
-        const namedPoll = update.$set?.['customData.namedPoll'];
-        procedure = {
-          ...procedure,
-          customData: { ...procedure.customData, namedPoll: update.$unset ? undefined : namedPoll },
-        };
-        return {};
-      },
-    ),
-  };
-  const NamedPollModel = {
-    updateOne: vi.fn(async () => ({})),
-    updateMany: vi.fn(async () => ({})),
-  };
+  const ProcedureModel = collection([
+    { procedureId: '322910', history: [], customData: { voteResults: { yes: 0 } } },
+    ...procedures,
+  ]);
+  const NamedPollModel = collection([{ webId: '993', procedureId: null }, ...polls]);
   return {
     contextValue: { req: { headers }, ProcedureModel, NamedPollModel },
     ProcedureModel,
     NamedPollModel,
   };
 };
+const run = (source: string, contextValue: object) =>
+  graphql({ schema: buildSchema(), source, contextValue });
+const procedure = (ctx: ReturnType<typeof setup>, id = '322910') =>
+  ctx.ProcedureModel.docs.find((d) => d.procedureId === id) as Doc;
+const poll = (ctx: ReturnType<typeof setup>, webId: string) =>
+  ctx.NamedPollModel.docs.find((d) => d.webId === webId);
 
 const AUTH = { 'bio-auth-token': 'test-token' };
 
@@ -64,79 +100,130 @@ describe('setProcedureNamedPoll', () => {
   });
 
   it('rejects without token', async () => {
-    const { contextValue, ProcedureModel } = createContext({});
-    const result = await graphql({ schema: buildSchema(), source: SET('993'), contextValue });
+    const ctx = setup({});
+    const result = await run(SET('993'), ctx.contextValue);
     expect(result.errors?.[0]?.message).toBe('You do not have enough permissions!');
-    expect(ProcedureModel.updateOne).not.toHaveBeenCalled();
+    expect(ctx.ProcedureModel.updateOne).not.toHaveBeenCalled();
   });
 
   it('assigns the poll, makes the procedure a named vote and moves the poll link', async () => {
-    const { contextValue, ProcedureModel, NamedPollModel } = createContext(AUTH);
-    const result = await graphql({
-      schema: buildSchema(),
-      source: SET('https://www.bundestag.de/parlament/plenum/abstimmung/abstimmung?id=993'),
-      contextValue,
-    });
+    const ctx = setup(AUTH, { polls: [{ webId: '500', procedureId: '322910' }] });
+    const result = await run(
+      SET('https://www.bundestag.de/parlament/plenum/abstimmung/abstimmung?id=993'),
+      ctx.contextValue,
+    );
 
     expect(result.errors).toBeUndefined();
-    expect(result.data?.setProcedureNamedPoll).toEqual({
-      procedureId: '322910',
+    expect(result.data?.setProcedureNamedPoll).toMatchObject({
       namedVote: true,
       customData: { namedPoll: { webId: '993' } },
     });
-    expect(ProcedureModel.updateOne).toHaveBeenCalledWith(
-      { procedureId: '322910' },
-      { $set: { 'customData.namedPoll': { webId: '993', setAt: expect.any(Date) } } },
-    );
-    expect(NamedPollModel.updateMany).toHaveBeenCalledWith(
-      { procedureId: '322910', webId: { $ne: '993' } },
-      { $set: { procedureId: null } },
-    );
-    expect(NamedPollModel.updateOne).toHaveBeenCalledWith(
-      { webId: '993' },
-      { $set: { procedureId: '322910' } },
-    );
+    expect(poll(ctx, '993')?.procedureId).toBe('322910');
+    // a poll the import had matched to this procedure before is released
+    expect(poll(ctx, '500')?.procedureId).toBeNull();
   });
 
-  it('refuses a poll that belongs to another procedure', async () => {
-    const { contextValue, ProcedureModel } = createContext(AUTH, {
-      owner: { procedureId: '111', history: [], customData: {} },
+  it('refuses a poll that was never imported', async () => {
+    const ctx = setup(AUTH);
+    const result = await run(SET('99999'), ctx.contextValue);
+    expect(result.errors?.[0]?.message).toMatch(/Abstimmung 99999 ist nicht importiert/);
+    expect(ctx.ProcedureModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('refuses a poll assigned by hand to another procedure', async () => {
+    const ctx = setup(AUTH, {
+      procedures: [{ procedureId: '111', customData: { namedPoll: { webId: '993' } } }],
     });
-    const result = await graphql({ schema: buildSchema(), source: SET('993'), contextValue });
+    const result = await run(SET('993'), ctx.contextValue);
     expect(result.errors?.[0]?.message).toBe('Abstimmung 993 ist schon Vorgang 111 zugeordnet');
-    expect(ProcedureModel.updateOne).not.toHaveBeenCalled();
+    expect(ctx.ProcedureModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('refuses a poll the import matched to another procedure', async () => {
+    const ctx = setup(AUTH, { polls: [{ webId: '1045', procedureId: '338341' }] });
+    const result = await run(SET('1045'), ctx.contextValue);
+    expect(result.errors?.[0]?.message).toBe('Abstimmung 1045 ist schon Vorgang 338341 zugeordnet');
+    expect(poll(ctx, '1045')?.procedureId).toBe('338341');
+  });
+
+  it('refuses a second poll; the first has to be removed', async () => {
+    const ctx = setup(AUTH, { polls: [{ webId: '1048', procedureId: null }] });
+    await run(SET('993'), ctx.contextValue);
+    const result = await run(SET('1048'), ctx.contextValue);
+    expect(result.errors?.[0]?.message).toMatch(/schon Abstimmung 993 zugeordnet/);
+    expect(poll(ctx, '1048')?.procedureId).toBeNull();
+  });
+
+  it('leaves the same assignment untouched', async () => {
+    const ctx = setup(AUTH);
+    await run(SET('993'), ctx.contextValue);
+    const setAt = (procedure(ctx).customData as { namedPoll: { setAt: Date } }).namedPoll.setAt;
+    ctx.ProcedureModel.updateOne.mockClear();
+    await run(SET('993'), ctx.contextValue);
+    expect(ctx.ProcedureModel.updateOne).not.toHaveBeenCalled();
+    expect((procedure(ctx).customData as { namedPoll: { setAt: Date } }).namedPoll.setAt).toBe(
+      setAt,
+    );
   });
 
   it('refuses input that is no poll id', async () => {
-    const { contextValue, ProcedureModel } = createContext(AUTH);
-    const result = await graphql({ schema: buildSchema(), source: SET('21/652'), contextValue });
+    const ctx = setup(AUTH);
+    const result = await run(SET('21/652'), ctx.contextValue);
     expect(result.errors?.[0]?.message).toMatch(/keine ID einer namentlichen Abstimmung/);
-    expect(ProcedureModel.updateOne).not.toHaveBeenCalled();
   });
 
-  it('removes the assignment and releases the poll', async () => {
-    const { contextValue, ProcedureModel, NamedPollModel } = createContext(AUTH, {
-      stored: {
-        procedureId: '322910',
-        history: [],
-        customData: { voteResults: {}, namedPoll: { webId: '993', setAt: new Date() } },
+  it('removes the assignment, the results taken from the poll and releases the poll', async () => {
+    const ctx = setup(AUTH, {
+      procedures: [],
+      polls: [],
+    });
+    Object.assign(procedure(ctx), {
+      customData: {
+        voteResults: { yes: 133 },
+        namedPoll: { webId: '993', importedAt: new Date() },
       },
     });
-    const result = await graphql({ schema: buildSchema(), source: SET(null), contextValue });
+    poll(ctx, '993')!.procedureId = '322910';
 
+    const result = await run(SET(null), ctx.contextValue);
     expect(result.errors).toBeUndefined();
-    expect(result.data?.setProcedureNamedPoll).toEqual({
-      procedureId: '322910',
+    expect(result.data?.setProcedureNamedPoll).toMatchObject({
       namedVote: false,
-      customData: { namedPoll: null },
+      customData: { voteResults: null },
     });
-    expect(ProcedureModel.updateOne).toHaveBeenCalledWith(
-      { procedureId: '322910' },
-      { $unset: { 'customData.namedPoll': 1 } },
-    );
-    expect(NamedPollModel.updateOne).toHaveBeenCalledWith(
-      { webId: '993', procedureId: '322910' },
-      { $set: { procedureId: null } },
-    );
+    expect(poll(ctx, '993')?.procedureId).toBeNull();
+  });
+
+  it('keeps hand-entered results when the poll was not imported yet', async () => {
+    const ctx = setup(AUTH);
+    Object.assign(procedure(ctx), {
+      customData: { voteResults: { yes: 328 }, namedPoll: { webId: '993' } },
+    });
+    const result = await run(SET(null), ctx.contextValue);
+    expect(result.data?.setProcedureNamedPoll).toMatchObject({
+      customData: { voteResults: { yes: 328 } },
+    });
+  });
+
+  it('makes "Ergebnis umdrehen" stick for a poll assigned by hand', async () => {
+    const ctx = setup(AUTH);
+    Object.assign(procedure(ctx), {
+      customData: {
+        voteResults: { yes: 440, votingDocument: 'mainDocument' },
+        namedPoll: { webId: '993' },
+      },
+    });
+    const flip = `mutation { saveProcedurenamedPollCustomData(procedureId: "322910", toggleDecision: false) { procedureId } }`;
+    await run(flip, ctx.contextValue);
+    expect((procedure(ctx).customData as { voteResults: object }).voteResults).toMatchObject({
+      votingDocument: 'recommendedDecision',
+      votingRecommendation: false,
+    });
+    const back = `mutation { saveProcedurenamedPollCustomData(procedureId: "322910", toggleDecision: true) { procedureId } }`;
+    await run(back, ctx.contextValue);
+    expect((procedure(ctx).customData as { voteResults: object }).voteResults).toMatchObject({
+      votingDocument: 'mainDocument',
+      votingRecommendation: true,
+    });
   });
 });

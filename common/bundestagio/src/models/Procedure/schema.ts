@@ -50,6 +50,8 @@ export interface IProcedure extends MDocument, SchemaTimestampsConfig {
     namedPoll?: {
       webId?: string | null;
       setAt?: Date | null;
+      /** last time the named poll import wrote voteResults from this poll */
+      importedAt?: Date | null;
     };
   };
 }
@@ -155,6 +157,7 @@ const ProcedureSchema = new Schema(
       namedPoll: {
         webId: { type: String, es_indexed: false },
         setAt: { type: Date, es_indexed: false },
+        importedAt: { type: Date, es_indexed: false },
       },
     },
   },
@@ -166,8 +169,12 @@ ProcedureSchema.index({
   'importantDocuments.type': 1,
 });
 
-// the named poll import looks up a hand-assigned procedure for every poll it reads
-ProcedureSchema.index({ 'customData.namedPoll.webId': 1 }, { sparse: true });
+// the named poll import looks up a hand-assigned procedure for every poll it reads;
+// a poll belongs to one procedure at most
+ProcedureSchema.index(
+  { 'customData.namedPoll.webId': 1 },
+  { unique: true, partialFilterExpression: { 'customData.namedPoll.webId': { $type: 'string' } } },
+);
 
 // https://github.com/demokratie-live/democracy-client/issues/1340
 // ProcedureSchema.plugin(diffHistory.plugin, { omit: ["updatedAt"] });

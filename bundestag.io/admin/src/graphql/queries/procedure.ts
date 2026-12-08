@@ -21,6 +21,7 @@ export const PROCEDURE = gql`
         namedPoll {
           webId
           setAt
+          importedAt
         }
       }
       history {

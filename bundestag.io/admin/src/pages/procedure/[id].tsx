@@ -90,6 +90,7 @@ const Procedure: React.FC = () => {
         procedureId={procedureId}
         webId={customData?.namedPoll?.webId}
         setAt={customData?.namedPoll?.setAt}
+        importedAt={customData?.namedPoll?.importedAt}
         onChange={() => refetch()}
       />
 

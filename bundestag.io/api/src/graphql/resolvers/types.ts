@@ -391,6 +391,7 @@ export type ProcedureNamedPoll = {
   __typename?: 'ProcedureNamedPoll';
   webId?: Maybe<Scalars['String']>;
   setAt?: Maybe<Scalars['Date']>;
+  importedAt?: Maybe<Scalars['Date']>;
 };
 
 export type VoteResults = {
@@ -1251,6 +1252,7 @@ export type ProcedureNamedPollResolvers<
 > = {
   webId?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   setAt?: Resolver<Maybe<ResolversTypes['Date']>, ParentType, ContextType>;
+  importedAt?: Resolver<Maybe<ResolversTypes['Date']>, ParentType, ContextType>;
   __isTypeOf?: IsTypeOfResolverFn<ParentType>;
 };
 
