@@ -7,6 +7,15 @@ export const MAX_REQUESTS_PER_MINUTE = process.env.MAX_REQUESTS_PER_MINUTE
 
 export const BASE_URL = 'https://www.bundestag.de';
 
+/**
+ * Comma separated bundestag.de poll ids (abstimmung?id=…). When set, only these polls are imported,
+ * e.g. right after assigning them by hand: ONLY_WEB_IDS=1048,993
+ */
+export const ONLY_WEB_IDS = (process.env.ONLY_WEB_IDS ?? '')
+  .split(',')
+  .map((id) => id.trim())
+  .filter(Boolean);
+
 export const CRAWLER_LABELS = {
   LIST: 'LIST',
   POLL: 'POLL',

@@ -1,5 +1,5 @@
 import { PlaywrightCrawler, PlaywrightCrawlingContext } from 'crawlee';
-import { BASE_URL, CRAWLER_LABELS, MAX_CONCURRENCY, MAX_REQUESTS_PER_MINUTE } from '../constants';
+import { BASE_URL, CRAWLER_LABELS, MAX_CONCURRENCY, MAX_REQUESTS_PER_MINUTE, ONLY_WEB_IDS } from '../constants';
 import dayjs from 'dayjs';
 import 'dayjs/locale/de';
 import customParseFormat from 'dayjs/plugin/customParseFormat';
@@ -68,6 +68,9 @@ router.addHandler(CRAWLER_LABELS.LIST, async ({ crawler, response }) => {
     const votesNA = poll.votes.absent; // mapped from 'absent' to 'na'.
 
     const { id } = getUrlParams(url);
+    if (ONLY_WEB_IDS.length > 0 && !ONLY_WEB_IDS.includes(String(id))) {
+      continue;
+    }
     const userData = {
       id,
       url,
