@@ -26,8 +26,11 @@ const arg = (name: string) => {
   return process.argv[i].includes('=') ? process.argv[i].split('=')[1] : (process.argv[i + 1] ?? '');
 };
 
-type Candidate = { procedureId: string; title: string; entered: boolean };
-type Proposal = { webId: string; line: string; candidates: Candidate[]; documentIds: string[] };
+type Candidate = { procedureId: string; title: string; type: string; entered: boolean };
+type Proposal = { webId: string; title: string; line: string; candidates: Candidate[]; documentIds: string[] };
+
+// a poll on a motion (often debated together with a bill) must not take the bill's result
+const ON_A_MOTION = /^(Ablehnung (eines|des) Antrags|Beschlussempfehlung zum Antrag)/i;
 
 const run = async () => {
   const since = new Date(arg('since') || '2017-10-24');
@@ -58,7 +61,7 @@ const run = async () => {
               $elemMatch: { type: { $in: ['Antrag', 'Gesetzentwurf'] }, number: { $in: documentIds } },
             },
           },
-          { procedureId: 1, title: 1, customData: 1 },
+          { procedureId: 1, title: 1, type: 1, customData: 1 },
         ).lean()
       : [];
     const candidates: Candidate[] = [];
@@ -69,12 +72,14 @@ const run = async () => {
       candidates.push({
         procedureId: procedure.procedureId,
         title: procedure.title,
+        type: procedure.type,
         entered: Boolean(results && ((results.yes ?? 0) > 0 || (results.no ?? 0) > 0)),
       });
     }
     const day = poll.date ? new Date(poll.date).toISOString().slice(0, 10) : '?';
     proposals.push({
       webId: poll.webId,
+      title,
       line: `${poll.webId}\t${day}\t${title.slice(0, 80)}`,
       candidates,
       documentIds,
@@ -91,7 +96,7 @@ const run = async () => {
 
   console.log(`${polls.length} named polls without procedure since ${since.toISOString().slice(0, 10)}\n`);
   const applied: string[] = [];
-  for (const { webId, line, candidates, documentIds } of proposals) {
+  for (const { webId, title, line, candidates, documentIds } of proposals) {
     if (candidates.length !== 1) {
       const found = candidates.map((c) => c.procedureId).join(', ') || 'kein Vorgang';
       console.log(
@@ -103,6 +108,10 @@ const run = async () => {
     const label = `${candidate.procedureId} ${candidate.title.slice(0, 70)}${candidate.entered ? ' (Ergebnis eingetragen)' : ''}`;
     if ((pollsPerProcedure.get(candidate.procedureId) ?? 0) > 1) {
       console.log(`${line}\n\tmehrere Abstimmungen zu ${label}`);
+      continue;
+    }
+    if (ON_A_MOTION.test(title) && candidate.type === 'Gesetzgebung') {
+      console.log(`${line}\n\tprüfen (Abstimmung über einen Antrag, Vorgang ist ein Gesetz): ${label}`);
       continue;
     }
     console.log(`${line}\n\t→ ${label}`);
