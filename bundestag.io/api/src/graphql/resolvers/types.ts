@@ -384,6 +384,13 @@ export type ProcedureCustomData = {
   __typename?: 'ProcedureCustomData';
   title?: Maybe<Scalars['String']>;
   voteResults?: Maybe<VoteResults>;
+  namedPoll?: Maybe<ProcedureNamedPoll>;
+};
+
+export type ProcedureNamedPoll = {
+  __typename?: 'ProcedureNamedPoll';
+  webId?: Maybe<Scalars['String']>;
+  setAt?: Maybe<Scalars['Date']>;
 };
 
 export type VoteResults = {
@@ -477,6 +484,7 @@ export type Mutation = {
   __typename?: 'Mutation';
   saveProcedureCustomData?: Maybe<Procedure>;
   saveProcedurenamedPollCustomData?: Maybe<Procedure>;
+  setProcedureNamedPoll?: Maybe<Procedure>;
   scrapeProcedures?: Maybe<Scalars['Boolean']>;
   signIn?: Maybe<User>;
 };
@@ -492,6 +500,11 @@ export type MutationSaveProcedureCustomDataArgs = {
 export type MutationSaveProcedurenamedPollCustomDataArgs = {
   procedureId: Scalars['String'];
   toggleDecision: Scalars['Boolean'];
+};
+
+export type MutationSetProcedureNamedPollArgs = {
+  procedureId: Scalars['String'];
+  webId?: Maybe<Scalars['String']>;
 };
 
 export type MutationScrapeProceduresArgs = {
@@ -661,6 +674,7 @@ export type ResolversTypes = {
   VoteDecision: VoteDecision;
   VotingDocument: VotingDocument;
   ProcedureCustomData: ResolverTypeWrapper<ProcedureCustomData>;
+  ProcedureNamedPoll: ResolverTypeWrapper<ProcedureNamedPoll>;
   VoteResults: ResolverTypeWrapper<VoteResults>;
   PartyVote: ResolverTypeWrapper<PartyVote>;
   PartyVoteInput: PartyVoteInput;
@@ -713,6 +727,7 @@ export type ResolversParentTypes = {
   FilteredConferenceWeekDetailSession: FilteredConferenceWeekDetailSession;
   FilteredConferenceWeekDetail: FilteredConferenceWeekDetail;
   ProcedureCustomData: ProcedureCustomData;
+  ProcedureNamedPoll: ProcedureNamedPoll;
   VoteResults: VoteResults;
   PartyVote: PartyVote;
   PartyVoteInput: PartyVoteInput;
@@ -1225,6 +1240,17 @@ export type ProcedureCustomDataResolvers<
 > = {
   title?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   voteResults?: Resolver<Maybe<ResolversTypes['VoteResults']>, ParentType, ContextType>;
+  namedPoll?: Resolver<Maybe<ResolversTypes['ProcedureNamedPoll']>, ParentType, ContextType>;
+  __isTypeOf?: IsTypeOfResolverFn<ParentType>;
+};
+
+export type ProcedureNamedPollResolvers<
+  ContextType = GraphQlContext,
+  ParentType extends
+    ResolversParentTypes['ProcedureNamedPoll'] = ResolversParentTypes['ProcedureNamedPoll'],
+> = {
+  webId?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  setAt?: Resolver<Maybe<ResolversTypes['Date']>, ParentType, ContextType>;
   __isTypeOf?: IsTypeOfResolverFn<ParentType>;
 };
 
@@ -1361,6 +1387,12 @@ export type MutationResolvers<
     ContextType,
     RequireFields<MutationSaveProcedurenamedPollCustomDataArgs, 'procedureId' | 'toggleDecision'>
   >;
+  setProcedureNamedPoll?: Resolver<
+    Maybe<ResolversTypes['Procedure']>,
+    ParentType,
+    ContextType,
+    RequireFields<MutationSetProcedureNamedPollArgs, 'procedureId'>
+  >;
   scrapeProcedures?: Resolver<
     Maybe<ResolversTypes['Boolean']>,
     ParentType,
@@ -1442,6 +1474,7 @@ export type Resolvers<ContextType = GraphQlContext> = {
   FilteredConferenceWeekDetailSession?: FilteredConferenceWeekDetailSessionResolvers<ContextType>;
   FilteredConferenceWeekDetail?: FilteredConferenceWeekDetailResolvers<ContextType>;
   ProcedureCustomData?: ProcedureCustomDataResolvers<ContextType>;
+  ProcedureNamedPoll?: ProcedureNamedPollResolvers<ContextType>;
   VoteResults?: VoteResultsResolvers<ContextType>;
   PartyVote?: PartyVoteResolvers<ContextType>;
   Deviants?: DeviantsResolvers<ContextType>;

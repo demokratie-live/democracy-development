@@ -46,6 +46,16 @@ enum VotingDocument {
 type ProcedureCustomData {
   title: String
   voteResults: VoteResults
+  namedPoll: ProcedureNamedPoll
+}
+
+"""
+Named poll assigned by hand: bundestag.de/parlament/plenum/abstimmung/abstimmung?id=<webId>.
+The procedure counts as a named vote and the named poll import takes the result from this poll.
+"""
+type ProcedureNamedPoll {
+  webId: String
+  setAt: Date
 }
 
 type VoteResults {
@@ -172,5 +182,7 @@ type Mutation {
   ): Procedure @auth(requires: BACKEND)
   saveProcedurenamedPollCustomData(procedureId: String!, toggleDecision: Boolean!): Procedure
     @auth(requires: BACKEND)
+  "Assigns the named poll with this bundestag.de id to the procedure; webId null removes the assignment."
+  setProcedureNamedPoll(procedureId: String!, webId: String): Procedure @auth(requires: BACKEND)
   scrapeProcedures(key: String!): Boolean
 }
