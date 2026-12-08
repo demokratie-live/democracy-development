@@ -7,6 +7,7 @@ import axios from 'axios';
 import PROCEDURE_STATES from '../../config/procedureStates';
 import { IProcedure } from '@democracy-deutschland/bundestagio-common/dist/models/Procedure/schema';
 import { ConferenceWeekDetailModel } from '@democracy-deutschland/bundestagio-common';
+import { parseNamedPollWebId } from '../../services/namedPollWebId';
 
 const deputiesNumber = {
   19: {
@@ -470,6 +471,50 @@ const ProcedureResolvers: Resolvers = {
       );
       return ProcedureModel.findOne({ procedureId });
     },
+    setProcedureNamedPoll: async (
+      _parent,
+      { procedureId, webId },
+      { ProcedureModel, NamedPollModel },
+    ) => {
+      const procedure = await ProcedureModel.findOne({ procedureId });
+      if (!procedure) {
+        throw new Error(`Vorgang ${procedureId} nicht gefunden`);
+      }
+      const id = parseNamedPollWebId(webId);
+      const previous = procedure.customData?.namedPoll?.webId;
+
+      if (id === null) {
+        await ProcedureModel.updateOne({ procedureId }, { $unset: { 'customData.namedPoll': 1 } });
+        // the next import matches the poll automatically again, if it can
+        if (previous) {
+          await NamedPollModel.updateOne(
+            { webId: previous, procedureId },
+            { $set: { procedureId: null } },
+          );
+        }
+        return ProcedureModel.findOne({ procedureId });
+      }
+
+      const taken = await ProcedureModel.findOne({
+        procedureId: { $ne: procedureId },
+        'customData.namedPoll.webId': id,
+      });
+      if (taken) {
+        throw new Error(`Abstimmung ${id} ist schon Vorgang ${taken.procedureId} zugeordnet`);
+      }
+
+      await ProcedureModel.updateOne(
+        { procedureId },
+        { $set: { 'customData.namedPoll': { webId: id, setAt: new Date() } } },
+      );
+      // this poll belongs to the procedure now; polls matched to it automatically before let go
+      await NamedPollModel.updateMany(
+        { procedureId, webId: { $ne: id } },
+        { $set: { procedureId: null } },
+      );
+      await NamedPollModel.updateOne({ webId: id }, { $set: { procedureId } });
+      return ProcedureModel.findOne({ procedureId });
+    },
   },
 
   Procedure: {
@@ -479,7 +524,11 @@ const ProcedureResolvers: Resolvers = {
       return [];
     },
     namedVote: (procedure) => {
-      const namedVote = procedure.history.some((h) => {
+      // assigned by hand in the admin, e.g. when DIP lists the vote as an ordinary one
+      if (procedure.customData?.namedPoll?.webId) {
+        return true;
+      }
+      const namedVote = (procedure.history ?? []).some((h) => {
         if (h.decision) {
           return h.decision.some((decision) => {
             if (

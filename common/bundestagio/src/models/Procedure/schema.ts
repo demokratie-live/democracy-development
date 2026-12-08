@@ -42,6 +42,15 @@ export interface IProcedure extends MDocument, SchemaTimestampsConfig {
       votingRecommendation: boolean;
       partyVotes: IPartyVotes[];
     };
+    /**
+     * Named poll assigned by hand in the admin (bundestag.de/parlament/plenum/abstimmung/abstimmung?id=<webId>).
+     * It makes the procedure a named vote; the named poll import takes the result from this poll and
+     * never assigns another one automatically.
+     */
+    namedPoll?: {
+      webId?: string | null;
+      setAt?: Date | null;
+    };
   };
 }
 
@@ -143,6 +152,10 @@ const ProcedureSchema = new Schema(
           es_include_in_parent: true,
         },
       },
+      namedPoll: {
+        webId: { type: String, es_indexed: false },
+        setAt: { type: Date, es_indexed: false },
+      },
     },
   },
   { timestamps: true },
@@ -152,6 +165,9 @@ ProcedureSchema.index({
   'importantDocuments.url': 1,
   'importantDocuments.type': 1,
 });
+
+// the named poll import looks up a hand-assigned procedure for every poll it reads
+ProcedureSchema.index({ 'customData.namedPoll.webId': 1 }, { sparse: true });
 
 // https://github.com/demokratie-live/democracy-client/issues/1340
 // ProcedureSchema.plugin(diffHistory.plugin, { omit: ["updatedAt"] });
