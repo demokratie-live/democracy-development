@@ -17,7 +17,7 @@ type VoteResults = {
 };
 type NamedPoll = { webId: string; setAt: string; importedAt?: string | null; swap?: boolean | null };
 export type MockProcedure = Omit<(typeof fixtures)[number], 'customData'> & {
-  customData: { voteResults: VoteResults; namedPoll?: NamedPoll | null };
+  customData: { voteResults: VoteResults; namedPoll?: NamedPoll | null; clearedVoteDate?: string | null };
 };
 
 // from the API resolver: seats per party, used to fill in the main vote
@@ -184,5 +184,27 @@ export const setNamedPoll = ({ procedureId, webId }: { procedureId: string; webI
   if (owner) throw new Error(`Abstimmung ${id} ist schon Vorgang ${owner.procedureId} zugeordnet`);
   procedure.customData = { ...procedure.customData, namedPoll: { webId: id, setAt: new Date().toISOString() } };
   procedure.namedVote = true;
+  return procedure;
+};
+
+// like the API: a removed vote date blocks the import until a later one; undo puts it back
+export const clearVoteDate = ({ procedureId }: { procedureId: string }) => {
+  const procedure = getProcedure(procedureId);
+  if (!procedure) throw new Error(`Vorgang ${procedureId} nicht gefunden`);
+  if (!procedure.voteDate) throw new Error(`Vorgang ${procedureId} hat kein Abstimmungsdatum`);
+  const previous = procedure.customData.clearedVoteDate;
+  const cleared = previous && Date.parse(previous) > Date.parse(procedure.voteDate) ? previous : procedure.voteDate;
+  procedure.customData = { ...procedure.customData, clearedVoteDate: cleared };
+  procedure.voteDate = null;
+  return procedure;
+};
+
+export const restoreVoteDate = ({ procedureId }: { procedureId: string }) => {
+  const procedure = getProcedure(procedureId);
+  if (!procedure) throw new Error(`Vorgang ${procedureId} nicht gefunden`);
+  const cleared = procedure.customData.clearedVoteDate;
+  if (!cleared) throw new Error(`Vorgang ${procedureId} hat kein gelöschtes Abstimmungsdatum`);
+  if (!procedure.voteDate) procedure.voteDate = cleared;
+  procedure.customData = { ...procedure.customData, clearedVoteDate: null };
   return procedure;
 };

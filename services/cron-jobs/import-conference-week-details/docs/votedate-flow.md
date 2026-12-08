@@ -14,6 +14,7 @@
     - [Phase 2: VoteDate Update](#phase-2-votedate-update)
   - [Sicherheitsmechanismen](#sicherheitsmechanismen)
     - [Mehrfache Validierung](#mehrfache-validierung)
+    - [Von Hand gelöschte Abstimmungsdaten](#von-hand-gelöschte-abstimmungsdaten)
   - [Datenmodelle](#datenmodelle)
     - [Conference Week Detail](#conference-week-detail)
     - [Procedure](#procedure)
@@ -231,7 +232,7 @@ sequenceDiagram
 3. **Extract:** Alle Topics wo `isVote === true`
 4. **Collect:** Alle `procedureIds` aus diesen Topics
 5. **Deduplicate:** `[...new Set(procedureIds)]`
-6. **Batch Update:** `ProcedureModel.updateMany({ procedureId: { $in: ids } }, { voteDate: sessionDate })`
+6. **Batch Update:** `ProcedureModel.updateMany({ procedureId: { $in: ids }, ...onlyAfterClearedVoteDate(sessionDate) }, { $set: { voteDate: sessionDate } })` (siehe [Von Hand gelöschte Abstimmungsdaten](#von-hand-gelöschte-abstimmungsdaten))
 
 **Performance-Optimierung:** Durch die Beschränkung auf die letzten 5 Wochen wird die Update-Performance verbessert und der Fokus auf aktuelle/bevorstehende Abstimmungen gelegt.
 
@@ -264,6 +265,15 @@ if (topic.isVote && topic.procedureIds && Array.isArray(topic.procedureIds))
 1. ✅ `topic.isVote` - Nur wenn Text "Zweite/Dritte Beratung" enthält
 2. ✅ `topic.procedureIds` - Nur wenn Procedures verknüpft sind
 3. ✅ `Array.isArray()` - Type-Safety gegen undefined/null
+
+### Von Hand gelöschte Abstimmungsdaten
+
+Erkennt `isVote()` einen TOP fälschlich als Abstimmung (z. B. eine Überweisung in die Ausschüsse), bekommt der Vorgang ein falsches `voteDate`. Im Admin lässt es sich auf der Vorgangsseite löschen (Mutation `clearProcedureVoteDate`):
+
+- `voteDate` wird entfernt, das gelöschte Datum steht in `customData.clearedVoteDate`.
+- `updateProceduresVoteDate()` setzt bei diesem Vorgang nur noch ein Datum, das mindestens einen Tag später liegt (`onlyAfterClearedVoteDate()`). Das falsche Datum kommt also nicht zurück, eine spätere echte Abstimmung bekommt ihr Datum trotzdem.
+- `sync-procedures` entfernt das Datum (und `voteWeek`/`voteYear`) auch in der DEMOCRACY-App und übernimmt Woche und Jahr nicht aus der Sitzung, die das falsche Datum erzeugt hat.
+- „Rückgängig“ im Admin (`restoreProcedureVoteDate`) hebt die Sperre auf und setzt das gelöschte Datum zurück, falls inzwischen kein anderes gesetzt ist.
 
 ---
 

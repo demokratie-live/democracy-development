@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { extractProcedureIdsFromSession, groupProcedureIdsByDate } from './update-vote-dates';
+import { extractProcedureIdsFromSession, groupProcedureIdsByDate, onlyAfterClearedVoteDate } from './update-vote-dates';
 import type { IConferenceWeekDetail, ISession } from '@democracy-deutschland/bundestagio-common';
 
 describe('extractProcedureIdsFromSession', () => {
@@ -459,5 +459,36 @@ describe('groupProcedureIdsByDate', () => {
 
     expect(result.size).toBe(1);
     expect(result.get('2024-10-15')?.procedureIds).toEqual(['proc-1', 'proc-2']);
+  });
+});
+
+describe('onlyAfterClearedVoteDate', () => {
+  // the filter is a MongoDB query; this mirrors how MongoDB evaluates it for one procedure
+  const passes = (clearedVoteDate: Date | null | undefined, voteDate: Date) => {
+    const { $or } = onlyAfterClearedVoteDate(voteDate);
+    return $or.some((condition) => {
+      const rule = condition['customData.clearedVoteDate'];
+      if (rule === null) return clearedVoteDate === null || clearedVoteDate === undefined;
+      return clearedVoteDate instanceof Date && clearedVoteDate.getTime() <= rule.$lte.getTime();
+    });
+  };
+
+  it('sets the vote date when none was removed by hand', () => {
+    expect(passes(undefined, new Date('2026-11-06'))).toBe(true);
+    expect(passes(null, new Date('2026-11-06'))).toBe(true);
+  });
+
+  it('never sets the removed date or an earlier one again', () => {
+    const cleared = new Date('2026-11-06T00:00:00.000Z');
+    expect(passes(cleared, new Date('2026-11-06T00:00:00.000Z'))).toBe(false);
+    expect(passes(cleared, new Date('2026-11-05T00:00:00.000Z'))).toBe(false);
+    // the same day written with a time zone offset
+    expect(passes(new Date('2026-11-05T23:00:00.000Z'), new Date('2026-11-06T00:00:00.000Z'))).toBe(false);
+  });
+
+  it('sets a later vote date', () => {
+    const cleared = new Date('2026-11-06T00:00:00.000Z');
+    expect(passes(cleared, new Date('2026-11-07T00:00:00.000Z'))).toBe(true);
+    expect(passes(cleared, new Date('2026-11-26T00:00:00.000Z'))).toBe(true);
   });
 });
