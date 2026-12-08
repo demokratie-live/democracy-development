@@ -1,13 +1,21 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setupServer } from 'msw/node';
 
 import { handlers, MOCK_ENV } from '../handlers';
 import { resetDb } from '../db';
 
 const server = setupServer(...handlers);
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
+beforeAll(() => {
+  // the to-do list depends on today; keep the fixtures' votes in the past or future as written
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-14T12:00:00.000Z'));
+  server.listen({ onUnhandledFrame: 'error' });
+});
 beforeEach(() => resetDb());
-afterAll(() => server.close());
+afterAll(() => {
+  server.close();
+  vi.useRealTimers();
+});
 
 const gql = async (query: string, variables?: Record<string, unknown>) => {
   const response = await fetch(MOCK_ENV.BUNDESTAGIO_SERVER_URL, {
