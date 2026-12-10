@@ -17,7 +17,7 @@ type VoteResults = {
 };
 type NamedPoll = { webId: string; setAt: string; importedAt?: string | null; swap?: boolean | null };
 export type MockProcedure = Omit<(typeof fixtures)[number], 'customData'> & {
-  customData: { voteResults: VoteResults; namedPoll?: NamedPoll | null };
+  customData: { voteResults: VoteResults; namedPoll?: NamedPoll | null; clearedVoteDates?: string[] };
 };
 
 // from the API resolver: seats per party, used to fill in the main vote
@@ -184,5 +184,29 @@ export const setNamedPoll = ({ procedureId, webId }: { procedureId: string; webI
   if (owner) throw new Error(`Abstimmung ${id} ist schon Vorgang ${owner.procedureId} zugeordnet`);
   procedure.customData = { ...procedure.customData, namedPoll: { webId: id, setAt: new Date().toISOString() } };
   procedure.namedVote = true;
+  return procedure;
+};
+
+// like the API: removed vote dates block the import until a later one; undo puts back the latest
+export const clearVoteDate = ({ procedureId }: { procedureId: string }) => {
+  const procedure = getProcedure(procedureId);
+  if (!procedure) throw new Error(`Vorgang ${procedureId} nicht gefunden`);
+  if (!procedure.voteDate) throw new Error(`Vorgang ${procedureId} hat kein Abstimmungsdatum`);
+  const cleared = procedure.customData.clearedVoteDates ?? [];
+  procedure.customData = { ...procedure.customData, clearedVoteDates: [...new Set([...cleared, procedure.voteDate])] };
+  procedure.voteDate = null;
+  return procedure;
+};
+
+export const restoreVoteDate = ({ procedureId }: { procedureId: string }) => {
+  const procedure = getProcedure(procedureId);
+  if (!procedure) throw new Error(`Vorgang ${procedureId} nicht gefunden`);
+  const cleared = [...(procedure.customData.clearedVoteDates ?? [])].sort();
+  if (!cleared.length) throw new Error(`Vorgang ${procedureId} hat kein gelöschtes Abstimmungsdatum`);
+  if (procedure.voteDate) {
+    throw new Error(`Vorgang ${procedureId} hat inzwischen ein Abstimmungsdatum; die gelöschten bleiben gelöscht`);
+  }
+  procedure.voteDate = cleared.pop()!;
+  procedure.customData = { ...procedure.customData, clearedVoteDates: cleared };
   return procedure;
 };

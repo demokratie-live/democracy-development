@@ -569,6 +569,54 @@ const ProcedureResolvers: Resolvers = {
       await NamedPollModel.updateOne({ webId: id }, { $set: { procedureId } });
       return ProcedureModel.findOne({ procedureId });
     },
+    clearProcedureVoteDate: async (_parent, { procedureId }, { ProcedureModel }) => {
+      const procedure = await ProcedureModel.findOne({ procedureId });
+      if (!procedure) {
+        throw new Error(`Vorgang ${procedureId} nicht gefunden`);
+      }
+      if (!procedure.voteDate) {
+        throw new Error(`Vorgang ${procedureId} hat kein Abstimmungsdatum`);
+      }
+      // only the date that was shown: the import may have set another one meanwhile
+      const result = await ProcedureModel.updateOne(
+        { procedureId, voteDate: procedure.voteDate },
+        {
+          $unset: { voteDate: 1 },
+          $addToSet: { 'customData.clearedVoteDates': procedure.voteDate },
+        },
+      );
+      if (result.matchedCount === 0) {
+        throw new Error('Das Abstimmungsdatum hat sich inzwischen geändert. Bitte neu laden.');
+      }
+      return ProcedureModel.findOne({ procedureId });
+    },
+    restoreProcedureVoteDate: async (_parent, { procedureId }, { ProcedureModel }) => {
+      const procedure = await ProcedureModel.findOne({ procedureId });
+      if (!procedure) {
+        throw new Error(`Vorgang ${procedureId} nicht gefunden`);
+      }
+      const cleared: Date[] = procedure.customData?.clearedVoteDates ?? [];
+      if (cleared.length === 0) {
+        throw new Error(`Vorgang ${procedureId} hat kein gelöschtes Abstimmungsdatum`);
+      }
+      if (procedure.voteDate) {
+        throw new Error(
+          `Vorgang ${procedureId} hat inzwischen ein Abstimmungsdatum; die gelöschten bleiben gelöscht`,
+        );
+      }
+      // back: the latest removed date; earlier removed dates keep blocking the import
+      const latest = cleared.reduce((a, b) => (new Date(b) > new Date(a) ? b : a));
+      const result = await ProcedureModel.updateOne(
+        { procedureId, voteDate: null },
+        { $set: { voteDate: latest }, $pull: { 'customData.clearedVoteDates': latest } },
+      );
+      if (result.matchedCount === 0) {
+        throw new Error(
+          `Vorgang ${procedureId} hat inzwischen ein Abstimmungsdatum; die gelöschten bleiben gelöscht`,
+        );
+      }
+      return ProcedureModel.findOne({ procedureId });
+    },
   },
 
   Procedure: {

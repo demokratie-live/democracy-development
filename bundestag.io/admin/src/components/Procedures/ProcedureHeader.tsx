@@ -4,6 +4,7 @@ import { CalendarClock, ExternalLink, FileText, IdCard, ScrollText } from 'lucid
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { daysSince, formatDate, hasVoteData } from './todo';
+import { VoteDateControl } from './VoteDateControl';
 
 export type Document = { type?: string | null; editor?: string | null; number?: string | null; url?: string | null };
 export type ProtocolEntry = { initiator?: string | null; findSpot?: string | null; findSpotUrl?: string | null };
@@ -15,9 +16,14 @@ type Props = {
   currentStatus?: string | null;
   namedVote?: boolean | null;
   voteDate?: string | null;
-  customData?: { voteResults?: { yes?: number | null; no?: number | null; abstination?: number | null } | null } | null;
+  customData?: {
+    voteResults?: { yes?: number | null; no?: number | null; abstination?: number | null } | null;
+    clearedVoteDates?: (string | null)[] | null;
+  } | null;
   importantDocuments?: Document[] | null;
   plenaryProtocols: ProtocolEntry[];
+  /** called after the vote date was removed or put back */
+  onVoteDateChange?: () => void;
 };
 
 const VoteDate: React.FC<{ voteDate?: string | null; entered: boolean }> = ({ voteDate, entered }) => {
@@ -73,6 +79,7 @@ export const ProcedureHeader: React.FC<Props> = ({
   customData,
   importantDocuments,
   plenaryProtocols,
+  onVoteDateChange,
 }) => {
   const entered = hasVoteData({ procedureId, title: '', namedVote, customData });
   const documents = importantDocuments ?? [];
@@ -101,6 +108,12 @@ export const ProcedureHeader: React.FC<Props> = ({
             <CalendarClock aria-hidden className="size-4 text-muted-foreground" />
             <VoteDate voteDate={voteDate} entered={entered} />
           </span>
+          <VoteDateControl
+            procedureId={procedureId}
+            voteDate={voteDate}
+            clearedVoteDates={customData?.clearedVoteDates}
+            onChange={onVoteDateChange}
+          />
         </Fact>
         <Fact label="Stand">{currentStatus || '–'}</Fact>
         <Fact label="Typ">{type || '–'}</Fact>

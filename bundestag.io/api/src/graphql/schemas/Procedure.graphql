@@ -47,6 +47,8 @@ type ProcedureCustomData {
   title: String
   voteResults: VoteResults
   namedPoll: ProcedureNamedPoll
+  "Vote dates removed by hand as wrong; the import only sets a vote date at least one day after all of them."
+  clearedVoteDates: [Date]
 }
 
 """
@@ -188,5 +190,9 @@ type Mutation {
     @auth(requires: BACKEND)
   "Assigns the named poll with this bundestag.de id to the procedure; webId null removes the assignment."
   setProcedureNamedPoll(procedureId: String!, webId: String): Procedure @auth(requires: BACKEND)
+  "Removes a wrong vote date; the import then only sets a vote date at least one day after it."
+  clearProcedureVoteDate(procedureId: String!): Procedure @auth(requires: BACKEND)
+  "Puts the latest removed vote date back, only while the procedure has none; earlier ones stay blocked."
+  restoreProcedureVoteDate(procedureId: String!): Procedure @auth(requires: BACKEND)
   scrapeProcedures(key: String!): Boolean
 }

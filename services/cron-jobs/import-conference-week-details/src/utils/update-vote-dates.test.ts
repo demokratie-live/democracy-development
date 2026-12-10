@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { extractProcedureIdsFromSession, groupProcedureIdsByDate } from './update-vote-dates';
+import {
+  extractProcedureIdsFromSession,
+  groupProcedureIdsByDate,
+  inVoteDateOrder,
+  onlyAfterClearedVoteDates,
+} from './update-vote-dates';
 import type { IConferenceWeekDetail, ISession } from '@democracy-deutschland/bundestagio-common';
 
 describe('extractProcedureIdsFromSession', () => {
@@ -459,5 +464,56 @@ describe('groupProcedureIdsByDate', () => {
 
     expect(result.size).toBe(1);
     expect(result.get('2024-10-15')?.procedureIds).toEqual(['proc-1', 'proc-2']);
+  });
+});
+
+describe('onlyAfterClearedVoteDates', () => {
+  // the filter is a MongoDB query; this evaluates `$not: { $gt }` the way MongoDB does for an array field
+  const passes = (cleared: Date[] | null | undefined, voteDate: Date) => {
+    const rule = onlyAfterClearedVoteDates(voteDate)['customData.clearedVoteDates'].$not.$gt;
+    return !(cleared ?? []).some((date) => date.getTime() > rule.getTime());
+  };
+
+  it('sets the vote date when none was removed by hand', () => {
+    expect(passes(undefined, new Date('2026-11-06'))).toBe(true);
+    expect(passes(null, new Date('2026-11-06'))).toBe(true);
+    expect(passes([], new Date('2026-11-06'))).toBe(true);
+  });
+
+  it('never sets a removed date or an earlier one again', () => {
+    const cleared = [new Date('2026-11-06T00:00:00.000Z')];
+    expect(passes(cleared, new Date('2026-11-06T00:00:00.000Z'))).toBe(false);
+    expect(passes(cleared, new Date('2026-11-05T00:00:00.000Z'))).toBe(false);
+    // the same day written with a time zone offset
+    expect(passes([new Date('2026-11-05T23:00:00.000Z')], new Date('2026-11-06T00:00:00.000Z'))).toBe(false);
+  });
+
+  it('sets a date only after every removed one', () => {
+    const cleared = [new Date('2026-11-06T00:00:00.000Z'), new Date('2026-11-26T00:00:00.000Z')];
+    expect(passes(cleared, new Date('2026-11-12T00:00:00.000Z'))).toBe(false);
+    expect(passes(cleared, new Date('2026-11-27T00:00:00.000Z'))).toBe(true);
+  });
+});
+
+describe('inVoteDateOrder', () => {
+  it('writes the latest date last, so it wins for a procedure in several sessions', () => {
+    const groups = new Map([
+      ['2026-11-26', 'week 48'],
+      ['2026-11-06', 'week 45'],
+      ['2026-11-12', 'week 46'],
+    ]);
+    expect(inVoteDateOrder(groups).map(([key]) => key)).toEqual(['2026-11-06', '2026-11-12', '2026-11-26']);
+  });
+});
+
+describe('onlyAfterClearedVoteDates against the real Procedure schema', () => {
+  // mongoose drops filter paths the schema does not know (strictQuery); then the filter would match everything
+  it('keeps its condition when mongoose casts it', async () => {
+    const { ProcedureModel } = await import('@democracy-deutschland/bundestagio-common');
+    const filter = onlyAfterClearedVoteDates(new Date('2026-11-27T00:00:00.000Z'));
+    const casted = ProcedureModel.find(filter).cast(ProcedureModel);
+    expect(casted).toEqual({
+      'customData.clearedVoteDates': { $not: { $gt: new Date('2026-11-26T00:00:00.000Z') } },
+    });
   });
 });

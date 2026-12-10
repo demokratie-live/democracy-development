@@ -14,6 +14,7 @@
     - [Phase 2: VoteDate Update](#phase-2-votedate-update)
   - [Sicherheitsmechanismen](#sicherheitsmechanismen)
     - [Mehrfache Validierung](#mehrfache-validierung)
+    - [Von Hand gelöschte Abstimmungsdaten](#von-hand-gelöschte-abstimmungsdaten)
   - [Datenmodelle](#datenmodelle)
     - [Conference Week Detail](#conference-week-detail)
     - [Procedure](#procedure)
@@ -231,7 +232,7 @@ sequenceDiagram
 3. **Extract:** Alle Topics wo `isVote === true`
 4. **Collect:** Alle `procedureIds` aus diesen Topics
 5. **Deduplicate:** `[...new Set(procedureIds)]`
-6. **Batch Update:** `ProcedureModel.updateMany({ procedureId: { $in: ids } }, { voteDate: sessionDate })`
+6. **Batch Update:** aufsteigend nach Datum (`inVoteDateOrder()`), je Datum `ProcedureModel.updateMany({ procedureId: { $in: ids }, ...onlyAfterClearedVoteDates(sessionDate) }, { $set: { voteDate: sessionDate } })` (siehe [Von Hand gelöschte Abstimmungsdaten](#von-hand-gelöschte-abstimmungsdaten))
 
 **Performance-Optimierung:** Durch die Beschränkung auf die letzten 5 Wochen wird die Update-Performance verbessert und der Fokus auf aktuelle/bevorstehende Abstimmungen gelegt.
 
@@ -264,6 +265,20 @@ if (topic.isVote && topic.procedureIds && Array.isArray(topic.procedureIds))
 1. ✅ `topic.isVote` - Nur wenn Text "Zweite/Dritte Beratung" enthält
 2. ✅ `topic.procedureIds` - Nur wenn Procedures verknüpft sind
 3. ✅ `Array.isArray()` - Type-Safety gegen undefined/null
+
+### Von Hand gelöschte Abstimmungsdaten
+
+Erkennt `isVote()` einen TOP fälschlich als Abstimmung (z. B. eine Überweisung in die Ausschüsse), bekommt der Vorgang ein falsches `voteDate`. Im Admin lässt es sich auf der Vorgangsseite löschen (Mutation `clearProcedureVoteDate`):
+
+- `voteDate` wird entfernt, das gelöschte Datum kommt in die Liste `customData.clearedVoteDates`. Geschrieben wird nur, wenn das Datum noch dasselbe ist wie beim Laden.
+- `updateProceduresVoteDate()` setzt bei diesem Vorgang nur noch ein Datum, das mindestens einen Tag nach allen gelöschten liegt (`onlyAfterClearedVoteDates()`). Ein falsches Datum kommt also nicht zurück, eine spätere echte Abstimmung bekommt ihr Datum trotzdem.
+- `sync-procedures` entfernt `voteDate`, `voteWeek`, `voteYear` und `sessionTOPHeading` auch in der DEMOCRACY-App und übernimmt die Woche nicht aus der Sitzung, die das falsche Datum erzeugt hat.
+- „zurückholen“ im Admin (`restoreProcedureVoteDate`) setzt das zuletzt gelöschte Datum zurück, nur solange der Vorgang kein anderes hat. Früher gelöschte Daten bleiben gesperrt.
+- Einen gesperrten Tag selbst eintragen geht nicht; der Vorgang behält dann kein Datum, bis der Import ein späteres findet.
+
+**Reihenfolge der Daten:** Steht ein Vorgang in mehreren Sitzungen der letzten fünf Wochen, gewinnt das späteste Datum (`inVoteDateOrder()`, aufsteigend geschrieben). Vorher gewann das älteste, weil die Wochen absteigend verarbeitet wurden.
+
+**Deploy-Reihenfolge:** `bundestagio-common`, `bundestag.io` und `import-conference-week-details` zuerst, danach Admin und `sync-procedures`. Die beiden fragen `clearedVoteDates` ab, das die alte API nicht kennt. Ein Import ohne das Schemafeld würde den Filter stillschweigend fallen lassen (`strictQuery`); ein Test castet ihn deshalb durch das echte `ProcedureModel`.
 
 ---
 
