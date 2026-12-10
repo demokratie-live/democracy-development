@@ -205,25 +205,60 @@ describe('setProcedureNamedPoll', () => {
     });
   });
 
-  it('makes "Ergebnis umdrehen" stick for a poll assigned by hand', async () => {
+  const FLIP = (toggleDecision: boolean) =>
+    `mutation { saveProcedurenamedPollCustomData(procedureId: "322910", toggleDecision: ${toggleDecision}) { procedureId customData { namedPoll { swap } } } }`;
+
+  it('stores "Ergebnis umdrehen" with the assignment and sets both direction fields', async () => {
     const ctx = setup(AUTH);
     Object.assign(procedure(ctx), {
       customData: {
-        voteResults: { yes: 440, votingDocument: 'mainDocument' },
-        namedPoll: { webId: '993' },
+        voteResults: { yes: 440, votingDocument: 'mainDocument', votingRecommendation: false },
+        namedPoll: { webId: '993', importedAt: new Date() },
       },
     });
-    const flip = `mutation { saveProcedurenamedPollCustomData(procedureId: "322910", toggleDecision: false) { procedureId } }`;
-    await run(flip, ctx.contextValue);
-    expect((procedure(ctx).customData as { voteResults: object }).voteResults).toMatchObject({
-      votingDocument: 'recommendedDecision',
-      votingRecommendation: false,
+    const flipped = await run(FLIP(false), ctx.contextValue);
+    expect(flipped.data?.saveProcedurenamedPollCustomData).toMatchObject({
+      customData: { namedPoll: { swap: true } },
     });
-    const back = `mutation { saveProcedurenamedPollCustomData(procedureId: "322910", toggleDecision: true) { procedureId } }`;
-    await run(back, ctx.contextValue);
-    expect((procedure(ctx).customData as { voteResults: object }).voteResults).toMatchObject({
-      votingDocument: 'mainDocument',
-      votingRecommendation: true,
+    expect(procedure(ctx).customData).toMatchObject({
+      voteResults: { yes: 440, votingDocument: 'recommendedDecision', votingRecommendation: false },
+      namedPoll: { webId: '993', swap: true },
+    });
+    await run(FLIP(true), ctx.contextValue);
+    expect(procedure(ctx).customData).toMatchObject({
+      voteResults: { yes: 440, votingDocument: 'mainDocument', votingRecommendation: true },
+      namedPoll: { webId: '993', swap: false },
+    });
+  });
+
+  it('stores the choice before the first import without making up results', async () => {
+    const ctx = setup(AUTH);
+    Object.assign(procedure(ctx), { customData: { namedPoll: { webId: '993' } } });
+    const result = await run(FLIP(false), ctx.contextValue);
+    expect(result.errors).toBeUndefined();
+    expect(procedure(ctx).customData).toEqual({ namedPoll: { webId: '993', swap: true } });
+  });
+
+  it('a new assignment starts without the choice made for the old one', async () => {
+    const ctx = setup(AUTH);
+    Object.assign(procedure(ctx), { customData: { namedPoll: { webId: '993', swap: true } } });
+    await run(SET(null), ctx.contextValue);
+    await run(SET('993'), ctx.contextValue);
+    expect((procedure(ctx).customData as { namedPoll: object }).namedPoll).not.toHaveProperty(
+      'swap',
+    );
+  });
+
+  it('keeps the old behaviour for a poll the import matched itself', async () => {
+    const ctx = setup(AUTH);
+    Object.assign(procedure(ctx), {
+      customData: {
+        voteResults: { yes: 440, votingDocument: 'mainDocument', votingRecommendation: true },
+      },
+    });
+    await run(FLIP(false), ctx.contextValue);
+    expect(procedure(ctx).customData).toEqual({
+      voteResults: { yes: 440, votingDocument: 'mainDocument', votingRecommendation: false },
     });
   });
 });

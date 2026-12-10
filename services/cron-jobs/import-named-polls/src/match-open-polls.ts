@@ -7,16 +7,14 @@
  *   DB_URL=… pnpm match-open-polls --apply                # assign the unambiguous ones
  *
  * An assignment is the same as the one in the admin (customData.namedPoll). Only unambiguous matches are
- * applied: one procedure, which has no poll yet and no other open poll, and a direction that is
- * clear from the title: "Ablehnung …" was a vote on a recommendation to reject (result swapped),
- * other polls voted on the procedure's own document. Polls on a "Beschlussempfehlung …" and
- * procedures whose stored direction says otherwise are left for a person. Afterwards import the
- * assigned polls: ONLY_WEB_IDS=<ids from the output> pnpm start. The import keeps the direction
- * and text an editor entered before.
+ * applied: one procedure, which has no poll yet and no other open poll, and a poll on the whole bill
+ * or motion. Polls on a part (Einzelplan, articles, 2nd reading), on a "Beschlussempfehlung …" and
+ * "Ablehnung …" polls on a bill are left for a person (see open-poll-decision.ts). Afterwards
+ * import the assigned polls: ONLY_WEB_IDS=<ids from the output> pnpm start. The import swaps the
+ * result of an "Ablehnung …" poll unless an editor set "Ergebnis umdrehen" otherwise.
  */
 import { NAMEDPOLL as NAMEDPOLL_DEFINITIONS } from '@democracy-deutschland/bundestag.io-definitions';
 import { mongoConnect, NamedPollModel, ProcedureModel } from '@democracy-deutschland/bundestagio-common';
-import { voteDirection, VotingDocument } from './vote-direction';
 import { decideAssignment, OpenPollCandidate } from './open-poll-decision';
 
 const DOCUMENT_IDS = /(\d{2}\/\d{2,6})/g;
@@ -31,7 +29,14 @@ const arg = (name: string) => {
   return process.argv[i].includes('=') ? process.argv[i].split('=')[1] : (process.argv[i + 1] ?? '');
 };
 
-type Proposal = { webId: string; title: string; line: string; candidates: OpenPollCandidate[]; documentIds: string[] };
+type Proposal = {
+  webId: string;
+  title: string;
+  description: string;
+  line: string;
+  candidates: OpenPollCandidate[];
+  documentIds: string[];
+};
 
 const run = async () => {
   const since = new Date(arg('since') || '2017-10-24');
@@ -70,21 +75,18 @@ const run = async () => {
       // a procedure the import already gave a poll keeps it
       if (await NamedPollModel.exists({ procedureId: procedure.procedureId })) continue;
       const results = procedure.customData?.voteResults;
-      // what the import will do with this poll once it is assigned
-      const direction = voteDirection(procedure, true, 0, 0, title);
       candidates.push({
         procedureId: procedure.procedureId,
         title: procedure.title,
         type: procedure.type,
         entered: Boolean(results && ((results.yes ?? 0) > 0 || (results.no ?? 0) > 0)),
-        swapped:
-          direction.votingDocument === VotingDocument.RecommendedDecision && direction.votingRecommendation === false,
       });
     }
     const day = poll.date ? new Date(poll.date).toISOString().slice(0, 10) : '?';
     proposals.push({
       webId: poll.webId,
       title,
+      description,
       line: `${poll.webId}\t${day}\t${title.slice(0, 80)}`,
       candidates,
       documentIds,
@@ -101,9 +103,10 @@ const run = async () => {
 
   console.log(`${polls.length} named polls without procedure since ${since.toISOString().slice(0, 10)}\n`);
   const applied: string[] = [];
-  for (const { webId, title, line, candidates, documentIds } of proposals) {
+  for (const { webId, title, description, line, candidates, documentIds } of proposals) {
     const { assign, message } = decideAssignment({
       title,
+      description,
       candidates,
       documentIds,
       openPollsOnCandidate: candidates.length === 1 ? (pollsPerProcedure.get(candidates[0].procedureId) ?? 0) : 0,

@@ -392,6 +392,7 @@ export type ProcedureNamedPoll = {
   webId?: Maybe<Scalars['String']>;
   setAt?: Maybe<Scalars['Date']>;
   importedAt?: Maybe<Scalars['Date']>;
+  swap?: Maybe<Scalars['Boolean']>;
 };
 
 export type VoteResults = {

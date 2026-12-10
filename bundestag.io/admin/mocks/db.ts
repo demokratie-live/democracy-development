@@ -15,7 +15,7 @@ type VoteResults = {
   votingRecommendation?: boolean;
   partyVotes?: PartyVote[] | null;
 };
-type NamedPoll = { webId: string; setAt: string; importedAt?: string | null };
+type NamedPoll = { webId: string; setAt: string; importedAt?: string | null; swap?: boolean | null };
 export type MockProcedure = Omit<(typeof fixtures)[number], 'customData'> & {
   customData: { voteResults: VoteResults; namedPoll?: NamedPoll | null };
 };
@@ -117,9 +117,34 @@ export const saveCustomData = ({
   return procedure;
 };
 
-export const saveNamedPollCustomData = ({ procedureId, toggleDecision }: { procedureId: string; toggleDecision: boolean }) => {
+export const saveNamedPollCustomData = ({
+  procedureId,
+  toggleDecision,
+}: {
+  procedureId: string;
+  toggleDecision: boolean;
+}) => {
   const procedure = getProcedure(procedureId);
   if (!procedure) throw new Error(`Procedure ${procedureId} not found`);
+  // like the API: for a poll assigned by hand the choice goes with the assignment
+  const assigned = procedure.customData.namedPoll;
+  if (assigned?.webId) {
+    const swap = toggleDecision === false;
+    procedure.customData = {
+      ...procedure.customData,
+      namedPoll: { ...assigned, swap },
+      ...(procedure.customData.voteResults
+        ? {
+            voteResults: {
+              ...procedure.customData.voteResults,
+              votingDocument: swap ? 'recommendedDecision' : 'mainDocument',
+              votingRecommendation: !swap,
+            },
+          }
+        : {}),
+    };
+    return procedure;
+  }
   procedure.customData.voteResults.votingRecommendation = toggleDecision;
   return procedure;
 };

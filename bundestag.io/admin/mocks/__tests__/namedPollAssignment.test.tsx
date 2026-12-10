@@ -59,7 +59,9 @@ describe('assigning a named poll', () => {
 
     expect(await screen.findByText('namentliche Abstimmung')).toBeTruthy();
     expect(await screen.findByText(/Abstimmung 1045 auf bundestag.de/)).toBeTruthy();
-    expect(screen.getByText(/Die Stimmen kommen aus der namentlichen Abstimmung/)).toBeTruthy();
+    // the result form switches; the direction can be set once the import has run
+    expect(screen.getByText(/Die Stimmen kommen mit dem nächsten Import der Abstimmung 1045/)).toBeTruthy();
+    expect(screen.queryByRole('switch')).toBeNull();
   });
 
   it('refuses a poll that belongs to another procedure', async () => {
