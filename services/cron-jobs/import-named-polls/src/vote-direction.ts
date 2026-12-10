@@ -19,6 +19,7 @@ type ProcedureForDirection = Pick<IProcedure, 'history' | 'currentStatus'> & {
       votingRecommendation?: boolean | null;
       decisionText?: string | null;
     } | null;
+    namedPoll?: { swap?: boolean | null } | null;
   } | null;
 };
 
@@ -34,8 +35,10 @@ export const isPollOnRejection = (title: string) => /^Ablehnung\b/i.test(title.t
  *
  * A poll assigned by hand usually belongs to a procedure whose DIP history has no named vote, so
  * the history rules below would guess, and guess "swap". There the editor's choice counts
- * (admin: "Ergebnis umdrehen"). Without one the poll title decides: a poll on a recommendation to
- * reject ("Ablehnung …") is swapped, any other poll voted on the procedure's own document.
+ * (admin: "Ergebnis umdrehen", stored as customData.namedPoll.swap). Without one the poll title
+ * decides: a poll on a recommendation to reject ("Ablehnung …") is swapped, any other poll voted on
+ * the procedure's own document. The direction already in voteResults does not count: it may come
+ * from a hand entry or an earlier poll and describe other numbers.
  */
 export const voteDirection = (
   procedure: ProcedureForDirection,
@@ -45,21 +48,11 @@ export const voteDirection = (
   pollTitle = '',
 ): VoteDirection => {
   if (assignedByHand) {
-    const current = procedure.customData?.voteResults;
-    if (!current?.votingDocument && isPollOnRejection(pollTitle)) {
-      return {
-        votingDocument: VotingDocument.RecommendedDecision,
-        votingRecommendation: false,
-        decisionText: current?.decisionText ?? '',
-      };
-    }
+    const swap = procedure.customData?.namedPoll?.swap ?? isPollOnRejection(pollTitle);
     return {
-      votingDocument:
-        current?.votingDocument === VotingDocument.RecommendedDecision
-          ? VotingDocument.RecommendedDecision
-          : VotingDocument.MainDocument,
-      votingRecommendation: current?.votingRecommendation ?? true,
-      decisionText: current?.decisionText ?? '',
+      votingDocument: swap ? VotingDocument.RecommendedDecision : VotingDocument.MainDocument,
+      votingRecommendation: !swap,
+      decisionText: procedure.customData?.voteResults?.decisionText ?? '',
     };
   }
 

@@ -58,6 +58,8 @@ type ProcedureNamedPoll {
   setAt: Date
   "Last time the named poll import took the result from this poll"
   importedAt: Date
+  "Ergebnis umdrehen, set by an editor; null: the import decides by the poll title"
+  swap: Boolean
 }
 
 type VoteResults {

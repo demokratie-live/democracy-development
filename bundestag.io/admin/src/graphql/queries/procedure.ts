@@ -22,6 +22,7 @@ export const PROCEDURE = gql`
           webId
           setAt
           importedAt
+          swap
         }
       }
       history {

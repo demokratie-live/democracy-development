@@ -99,7 +99,11 @@ const Procedure: React.FC = () => {
           Ergebnis
         </h2>
         {namedVote ? (
-          <VoteResultsFormNamedPoll data={customData.voteResults} procedureId={procedureId} />
+          <VoteResultsFormNamedPoll
+            data={customData.voteResults}
+            namedPoll={customData?.namedPoll}
+            procedureId={procedureId}
+          />
         ) : (
           <VoteResultsForm
             data={customData.voteResults}

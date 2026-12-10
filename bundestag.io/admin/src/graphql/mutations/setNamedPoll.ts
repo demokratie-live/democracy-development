@@ -10,6 +10,7 @@ export const SET_NAMED_POLL = gql`
           webId
           setAt
           importedAt
+          swap
         }
       }
     }

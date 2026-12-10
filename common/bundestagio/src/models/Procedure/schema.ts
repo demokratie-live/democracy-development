@@ -52,6 +52,12 @@ export interface IProcedure extends MDocument, SchemaTimestampsConfig {
       setAt?: Date | null;
       /** last time the named poll import wrote voteResults from this poll */
       importedAt?: Date | null;
+      /**
+       * "Ergebnis umdrehen" set by an editor for this poll. Unset: the import decides by the poll
+       * title ("Ablehnung …" is swapped). Other fields, e.g. voteResults.votingDocument from a hand
+       * entry or an earlier poll, never decide the direction of a poll assigned by hand.
+       */
+      swap?: boolean | null;
     };
   };
 }
@@ -158,6 +164,7 @@ const ProcedureSchema = new Schema(
         webId: { type: String, es_indexed: false },
         setAt: { type: Date, es_indexed: false },
         importedAt: { type: Date, es_indexed: false },
+        swap: { type: Boolean, es_indexed: false },
       },
     },
   },

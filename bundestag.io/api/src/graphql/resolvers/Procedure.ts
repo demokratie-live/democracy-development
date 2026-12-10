@@ -458,15 +458,35 @@ const ProcedureResolvers: Resolvers = {
       { ProcedureModel },
     ) => {
       const procedure = await ProcedureModel.findOne({ procedureId });
+      if (!procedure) {
+        throw new Error(`Vorgang ${procedureId} nicht gefunden`);
+      }
+      // A poll assigned by hand: the choice is stored with the assignment, the import takes it from
+      // there (and from nothing else). Both direction fields are set, sync-procedures swaps only
+      // recommendedDecision + false. Before the first import there are no results to set yet.
+      if (procedure.customData?.namedPoll?.webId) {
+        const swap = toggleDecision === false;
+        await ProcedureModel.updateOne(
+          { procedureId },
+          {
+            $set: {
+              'customData.namedPoll.swap': swap,
+              ...(procedure.customData.voteResults
+                ? {
+                    'customData.voteResults.votingDocument': swap
+                      ? VotingDocument.RecommendedDecision
+                      : VotingDocument.MainDocument,
+                    'customData.voteResults.votingRecommendation': !swap,
+                  }
+                : {}),
+            },
+          },
+        );
+        return ProcedureModel.findOne({ procedureId });
+      }
+
       const { voteResults } = procedure.customData;
       voteResults.votingRecommendation = toggleDecision;
-      // a poll assigned by hand keeps this direction on import; "umdrehen" swaps only together with
-      // recommendedDecision (sync-procedures)
-      if (procedure.customData?.namedPoll?.webId) {
-        voteResults.votingDocument = toggleDecision
-          ? VotingDocument.MainDocument
-          : VotingDocument.RecommendedDecision;
-      }
 
       await ProcedureModel.update(
         { procedureId },
