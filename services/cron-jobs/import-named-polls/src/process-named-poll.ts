@@ -172,6 +172,7 @@ export const processNamedPoll = async (data: PollUserData) => {
         Boolean(assignedProcedure),
         customData.voteResults.yes,
         customData.voteResults.no,
+        data.title,
       ),
     );
 

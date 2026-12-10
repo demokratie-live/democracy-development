@@ -23,21 +23,36 @@ type ProcedureForDirection = Pick<IProcedure, 'history' | 'currentStatus'> & {
 };
 
 /**
+ * bundestag.de titles a poll on a committee's recommendation to reject a motion "Ablehnung eines
+ * Antrags …" (also "Ablehnung des Antrags …", "Ablehnung der Streichung …"): yes means rejecting it.
+ */
+export const isPollOnRejection = (title: string) => /^Ablehnung\b/i.test(title.trim());
+
+/**
  * Which document a named poll voted on, and whether its yes votes mean what the app shows as yes
  * (sync-procedures swaps yes and no for recommendedDecision + votingRecommendation false).
  *
  * A poll assigned by hand usually belongs to a procedure whose DIP history has no named vote, so
  * the history rules below would guess, and guess "swap". There the editor's choice counts
- * (admin: "Ergebnis umdrehen"); without one the poll voted on the procedure's own document.
+ * (admin: "Ergebnis umdrehen"). Without one the poll title decides: a poll on a recommendation to
+ * reject ("Ablehnung …") is swapped, any other poll voted on the procedure's own document.
  */
 export const voteDirection = (
   procedure: ProcedureForDirection,
   assignedByHand: boolean,
   yes: number,
   no: number,
+  pollTitle = '',
 ): VoteDirection => {
   if (assignedByHand) {
     const current = procedure.customData?.voteResults;
+    if (!current?.votingDocument && isPollOnRejection(pollTitle)) {
+      return {
+        votingDocument: VotingDocument.RecommendedDecision,
+        votingRecommendation: false,
+        decisionText: current?.decisionText ?? '',
+      };
+    }
     return {
       votingDocument:
         current?.votingDocument === VotingDocument.RecommendedDecision
