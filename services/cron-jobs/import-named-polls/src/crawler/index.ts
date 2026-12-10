@@ -30,7 +30,12 @@ dayjs.locale('de');
 const listUrl = (offset: number) =>
   `${BASE_URL}/ajax/filterlist/de/parlament/plenum/abstimmung/484422-484422?&offset=${offset}&noFilterSet=true&view=resultjson`;
 
+// polls the list pages delivered, and how many bundestag.de says there are
+const listed = { polls: 0, hits: 0 };
+
 export const crawl = async () => {
+  listed.polls = 0;
+  listed.hits = 0;
   console.log({
     requestHandler: router,
     maxConcurrency: MAX_CONCURRENCY,
@@ -45,6 +50,11 @@ export const crawl = async () => {
       },
     },
   ]);
+  // A list page that fails ends the paging without an error from crawlee. Fail the run instead of
+  // reporting success: that is how the dead bund.dev proxy went unnoticed for months.
+  if (listed.polls === 0 || listed.polls < listed.hits) {
+    throw new Error(`poll list incomplete: ${listed.polls} of ${listed.hits} polls listed (${listUrl(0)})`);
+  }
 };
 
 router.addDefaultHandler(({ log }) => {
@@ -57,6 +67,8 @@ router.addHandler(CRAWLER_LABELS.LIST, async ({ crawler, response }) => {
   // The response body is now JSON.
   const bodyText = await response.text();
   const data = JSON.parse(bodyText) as NamedPollsListResponse;
+  listed.polls += data.items.length;
+  listed.hits = Math.max(listed.hits, data.meta.hits ?? 0);
 
   for (const poll of data.items) {
     const url = poll.href.startsWith('http') ? poll.href : `${BASE_URL}${poll.href}`;
