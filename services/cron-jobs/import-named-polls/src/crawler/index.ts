@@ -25,6 +25,11 @@ const crawler = new PlaywrightCrawler({
 dayjs.extend(customParseFormat);
 dayjs.locale('de');
 
+// the list of named polls, straight from bundestag.de like the poll pages and the deputy lists
+// (the bund.dev proxy no longer answers, so the import got no new polls)
+const listUrl = (offset: number) =>
+  `${BASE_URL}/ajax/filterlist/de/parlament/plenum/abstimmung/484422-484422?&offset=${offset}&noFilterSet=true&view=resultjson`;
+
 export const crawl = async () => {
   console.log({
     requestHandler: router,
@@ -33,7 +38,7 @@ export const crawl = async () => {
   });
   await crawler.run([
     {
-      url: `https://bundestag.api.proxy.bund.dev/ajax/filterlist/de/parlament/plenum/abstimmung/484422-484422?&offset=0&noFilterSet=true&view=resultjson`,
+      url: listUrl(0),
       label: CRAWLER_LABELS.LIST,
       userData: {
         offset: 0,
@@ -99,7 +104,7 @@ router.addHandler(CRAWLER_LABELS.LIST, async ({ crawler, response }) => {
     const newOffset = data.meta.offset + data.meta.limit;
     await crawler.addRequests([
       {
-        url: `https://bundestag.api.proxy.bund.dev/ajax/filterlist/de/parlament/plenum/abstimmung/484422-484422?&offset=${newOffset}&noFilterSet=true&view=resultjson`,
+        url: listUrl(newOffset),
         label: CRAWLER_LABELS.LIST,
         userData: { offset: newOffset },
       },
