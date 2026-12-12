@@ -10,11 +10,17 @@ const VOTED_STATUSES = [
   'Bundesrat hat Einspruch eingelegt',
   'Bundesrat hat Zustimmung versagt',
   'Bundesrat hat Vermittlungsausschuss nicht angerufen',
-  'Dem Bundespräsidenten zur Unterzeichnung zugeleitet',
-  'Unterzeichnet und verkündet',
+  'Im Vermittlungsverfahren',
+  'Vermittlungsvorschlag liegt vor',
+  'Zustimmung versagt',
+  'Nicht ausgefertigt',
+  'Für nichtig erklärt',
+  'Teile des Gesetzes für nichtig erklärt',
+  'Für mit dem Grundgesetz unvereinbar erklärt',
 ];
 
 type ProcedureVoteInfo = {
+  list?: string | null;
   voteDate?: string | null;
   currentStatus?: string | null;
   voteResults?: { yes?: number | null; no?: number | null } | null;
@@ -25,12 +31,15 @@ export function voteDateLabel(procedure: ProcedureVoteInfo): string {
     return dayjs(procedure.voteDate).format('DD.MM.YYYY');
   }
   const hasResult =
-    !!procedure.voteResults &&
-    ((procedure.voteResults.yes ?? 0) > 0 ||
-      (procedure.voteResults.no ?? 0) > 0);
+    !!procedure.voteResults && ((procedure.voteResults.yes ?? 0) > 0 || (procedure.voteResults.no ?? 0) > 0);
   const status = procedure.currentStatus ?? '';
   if (hasResult || VOTED_STATUSES.some((s) => status.startsWith(s))) {
     return 'abgestimmt';
+  }
+  // Beendet ohne Abstimmung, z. B. „Erledigt durch Ablauf der Wahlperiode“,
+  // „Zurückgezogen“ oder „Für erledigt erklärt“.
+  if (procedure.list === 'PAST') {
+    return 'keine Abstimmung';
   }
   return 'Termin noch offen';
 }
