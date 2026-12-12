@@ -1,0 +1,83 @@
+import { describe, it, expect } from 'vitest';
+import { DonationConfigError, loadDonationConfig } from '../config';
+
+const stripeTestEnv = {
+  DONATIONS_ENABLED: 'true',
+  STRIPE_SECRET_KEY: 'rk_test_abc',
+  STRIPE_PUBLISHABLE_KEY: 'pk_test_abc',
+  STRIPE_WEBHOOK_SECRET: 'whsec_abc',
+  STRIPE_PAYMENT_METHOD_CONFIGURATION_ID: 'pmc_abc',
+};
+
+const problemsOf = (env: Record<string, string>) => {
+  try {
+    loadDonationConfig(env);
+  } catch (error) {
+    expect(error).toBeInstanceOf(DonationConfigError);
+    return (error as DonationConfigError).problems;
+  }
+  return [];
+};
+
+describe('loadDonationConfig', () => {
+  it('ist ohne Umgebungsvariablen deaktiviert und nutzt die Standardwerte', () => {
+    const config = loadDonationConfig({});
+    expect(config.enabled).toBe(false);
+    expect(config.monthlyEnabled).toBe(false);
+    expect(config.minAmountCents).toBe(500);
+    expect(config.maxAmountCents).toBe(100000);
+    expect(config.defaultInterval).toBe('one_time');
+    expect(config.presets.monthly).toEqual([500, 1000, 1500, 2500]);
+    expect(config.stripe.paymentMethodConfigurationId).toBeNull();
+    expect(config.fees).toEqual({ cardPct: 1.5, cardFixedCents: 25, sepaFixedCents: 35, billingPct: 0.7 });
+    expect(config.bankTransfer.iban).toBe('DE83 2605 0001 0056 1290 91');
+  });
+
+  it('lädt eine vollständige Testmodus-Konfiguration ohne SMTP, Mongo, Product oder Portal', () => {
+    const config = loadDonationConfig({
+      ...stripeTestEnv,
+      DONATION_PRESETS_ONE_TIME: '500, 2000',
+    });
+    expect(config.enabled).toBe(true);
+    expect(config.stripe.paymentMethodConfigurationId).toBe('pmc_abc');
+    expect(config.presets.one_time).toEqual([500, 2000]);
+  });
+
+  it('verlangt bei aktiviertem Dienst alle Stripe-Werte und nennt jeden fehlenden', () => {
+    expect(problemsOf({ DONATIONS_ENABLED: 'true' })).toEqual([
+      'STRIPE_SECRET_KEY fehlt, obwohl DONATIONS_ENABLED=true',
+      'STRIPE_PUBLISHABLE_KEY fehlt, obwohl DONATIONS_ENABLED=true',
+      'STRIPE_WEBHOOK_SECRET fehlt, obwohl DONATIONS_ENABLED=true',
+      'STRIPE_PAYMENT_METHOD_CONFIGURATION_ID fehlt, obwohl DONATIONS_ENABLED=true',
+    ]);
+  });
+
+  it('erkennt gemischte Test-/Live-Schlüssel', () => {
+    expect(problemsOf({ ...stripeTestEnv, STRIPE_PUBLISHABLE_KEY: 'pk_live_abc' })).toEqual([
+      expect.stringContaining('unterschiedlichen Modi'),
+    ]);
+  });
+
+  it('lehnt einen Publishable Key als Secret Key ab', () => {
+    expect(problemsOf({ ...stripeTestEnv, STRIPE_SECRET_KEY: 'pk_test_abc' })).toEqual([
+      expect.stringContaining('STRIPE_SECRET_KEY muss mit sk_ oder rk_'),
+    ]);
+  });
+
+  it('lehnt Dauerspenden als Standard-Intervall ab, solange es sie nicht gibt', () => {
+    expect(problemsOf({ DONATION_DEFAULT_INTERVAL: 'monthly' }).join(' ')).toContain('Dauerspenden');
+  });
+
+  it.each([
+    [{ DONATION_MIN_CENTS: '10' }, 'Stripe-Minimum'],
+    [{ DONATION_MIN_CENTS: '2000', DONATION_MAX_CENTS: '1000' }, 'DONATION_MAX_CENTS'],
+    [{ DONATION_PRESETS_MONTHLY: '100,500' }, 'außerhalb'],
+    [{ STRIPE_PAYMENT_METHOD_CONFIGURATION_ID: 'card,sepa_debit' }, 'pmc_'],
+    [{ DONATION_DEFAULT_INTERVAL: 'weekly' }, 'DONATION_DEFAULT_INTERVAL'],
+    [{ DONATION_MIN_CENTS: '5,00' }, 'ganze Zahl'],
+    [{ DONATION_FEE_CARD_PCT: '1,5' }, 'DONATION_FEE_CARD_PCT'],
+    [{ DONATIONS_ENABLED: 'yes' }, 'DONATIONS_ENABLED'],
+  ])('meldet ungültige Werte (%o)', (env, fragment) => {
+    expect(problemsOf(env as Record<string, string>).join(' ')).toContain(fragment);
+  });
+});
