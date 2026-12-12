@@ -10,6 +10,7 @@
     "build-prod": "run-s clean build export",
     "clean": "rimraf .next out",
     "lint": "next lint",
+    "test": "node --test src/**/*.test.mts",
     "build-types": "tsc --noEmit --pretty"
   },
   "dependencies": {
