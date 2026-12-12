@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## [0.1.29](https://github.com/demokratie-live/democracy-development/compare/sync-procedures@v0.1.28...sync-procedures@v0.1.29) (2026-12-12)
+
+* findings of the adversarial review of the vote date removal ([4c5e96f](https://github.com/demokratie-live/democracy-development/commit/4c5e96f8c26cc1625b3595a97efbba6967949c5a))
+
+### 🚀 Feature
+
+* remove a wrong vote date in the admin, import only sets a later one ([0a8d2b2](https://github.com/demokratie-live/democracy-development/commit/0a8d2b23904772bf885bc0788738920706bf36be))
+
 ## [0.1.28](https://github.com/demokratie-live/democracy-development/compare/sync-procedures@v0.1.27...sync-procedures@v0.1.28) (2026-11-04)
 
 * update node to 22.23.4 ([7a97c62](https://github.com/demokratie-live/democracy-development/commit/7a97c62cc40b763a4f19f675978ac430e3d499ce))
