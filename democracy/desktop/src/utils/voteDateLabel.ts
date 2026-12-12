@@ -20,7 +20,7 @@ const VOTED_STATUSES = [
 ];
 
 type ProcedureVoteInfo = {
-  list?: string | null;
+  completed?: boolean | null;
   voteDate?: string | null;
   currentStatus?: string | null;
   voteResults?: { yes?: number | null; no?: number | null } | null;
@@ -38,7 +38,9 @@ export function voteDateLabel(procedure: ProcedureVoteInfo): string {
   }
   // Beendet ohne Abstimmung, z. B. „Erledigt durch Ablauf der Wahlperiode“,
   // „Zurückgezogen“ oder „Für erledigt erklärt“.
-  if (procedure.list === 'PAST') {
+  // `list` der Einzelabfrage passt nicht immer zur Liste „Vergangen“
+  // (z. B. 281283: IN_VOTE), `completed` schon.
+  if (procedure.completed) {
     return 'keine Abstimmung';
   }
   return 'Termin noch offen';
