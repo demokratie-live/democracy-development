@@ -9,6 +9,7 @@ import { GET_PROCEDURE_DETAILS } from '@/queries/get-procedure-details';
 import { Main } from '@/templates/Main';
 import { AppConfig } from '@/utils/AppConfig';
 import getClient from '@/utils/Client';
+import { voteDateLabel } from '@/utils/voteDateLabel';
 
 export default function DetailsPage({ data, resolvedUrl }: any) {
   return (
@@ -102,7 +103,7 @@ export default function DetailsPage({ data, resolvedUrl }: any) {
                         Abstimmung
                       </dt>
                       <dd className="mt-1 text-sm text-gray-700 sm:col-span-2 sm:mt-0">
-                        {dayjs(data.procedure.voteDate).format('DD.MM.YYYY')}
+                        {voteDateLabel(data.procedure)}
                       </dd>
                     </div>
                     <div className="sm:col-span-1 ">
