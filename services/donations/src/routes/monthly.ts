@@ -2,7 +2,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type Stripe from 'stripe';
 import type { DonationConfig } from '../config';
 import { DONATION_SOURCE } from '../constants';
-import { findOwnSubscription, readDonorCredentials } from '../donorKey';
+import { findOwnSubscription, readDonorCredentials, sameHash } from '../donorKey';
 import { DonationError } from '../errors';
 import { chargedAmountCents } from '../fees';
 import { firstPaymentInFlight, idOf, isoDate, isScheduledToEnd } from '../handlers/shared';
@@ -89,7 +89,7 @@ export const monthlyRoute =
           (other) =>
             other.id !== current.id &&
             other.metadata?.source === DONATION_SOURCE &&
-            other.metadata?.key_hash === credentials.keyHash &&
+            sameHash(other.metadata?.key_hash, credentials.keyHash) &&
             RUNNING.has(other.status) &&
             !isScheduledToEnd(other),
         );

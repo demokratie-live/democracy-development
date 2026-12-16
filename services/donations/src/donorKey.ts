@@ -43,7 +43,8 @@ export const readDonorCredentials = (headers: IncomingHttpHeaders): DonorCredent
   return { keyHash, subscriptionId };
 };
 
-const sameHash = (stored: string | undefined, given: string): boolean => {
+/** Constant-time comparison of a stored key hash with the one from the request. */
+export const sameHash = (stored: string | undefined, given: string): boolean => {
   const left = Buffer.from(stored ?? '', 'utf8');
   const right = Buffer.from(given, 'utf8');
   return left.length === right.length && timingSafeEqual(left, right);
