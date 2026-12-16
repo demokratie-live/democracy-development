@@ -71,6 +71,9 @@ const donation = (paymentMethodId: string, overrides: Record<string, unknown> = 
   ...overrides,
 });
 
+/** 10 € monatlich mit Gebührenübernahme, wie die App ihn anzeigt */
+const MONTHLY_EXPECTED = { expectedChargedAmountCents: 1049 };
+
 const donate = async (paymentMethodId: string) => {
   const response = await call('POST', '/one-time', donation(paymentMethodId, { expectedChargedAmountCents: 1041 }));
   expect(response.status).toBe(200);
@@ -169,7 +172,7 @@ describe('Dauerspenden gegen Stripe (Testmodus)', () => {
       ...(subscriptionId ? { 'donation-subscription': subscriptionId } : {}),
     });
     const start = async (paymentMethodId: string, known?: string) => {
-      const response = await call('POST', '/monthly', donation(paymentMethodId), headers(known));
+      const response = await call('POST', '/monthly', donation(paymentMethodId, MONTHLY_EXPECTED), headers(known));
       expect(response.status).toBe(200);
       const created = (await readJson(response)) as { clientSecret: string; subscriptionId: string };
       return { ...created, intentId: created.clientSecret.split('_secret_')[0] };
@@ -228,7 +231,12 @@ describe('Dauerspenden gegen Stripe (Testmodus)', () => {
     const stranger = createDonor();
     expect((await stranger.manage('GET', subscriptionId)).status).toBe(404);
     expect((await stranger.manage('DELETE', subscriptionId)).status).toBe(404);
-    const second = await call('POST', '/monthly', donation('pm_card_visa'), donor.headers(subscriptionId));
+    const second = await call(
+      'POST',
+      '/monthly',
+      donation('pm_card_visa', MONTHLY_EXPECTED),
+      donor.headers(subscriptionId),
+    );
     expect((await readJson(second)).error.code).toBe('subscription_exists');
 
     const invoice = await paidInvoice(subscriptionId, 'subscription_create');
@@ -241,7 +249,11 @@ describe('Dauerspenden gegen Stripe (Testmodus)', () => {
     expect(await readJson(await deliverWebhook('invoice.paid', invoice))).toEqual({ received: true });
 
     const changed = await readJson(
-      await donor.manage('PATCH', subscriptionId, { amountCents: 1500, coverFees: false }),
+      await donor.manage('PATCH', subscriptionId, {
+        amountCents: 1500,
+        coverFees: false,
+        expectedChargedAmountCents: 1500,
+      }),
     );
     expect(changed).toMatchObject({ amountCents: 1500, baseAmountCents: 1500, coverFees: false });
 
@@ -280,6 +292,43 @@ describe('Dauerspenden gegen Stripe (Testmodus)', () => {
     expect((await readJson(await donor.manage('GET', subscriptionId))).firstPaymentPending).toBe(false);
     expect(await readJson(await deliverWebhook('invoice.paid', invoice))).toEqual({ received: true });
     expect((await chargeOf(invoice)).receipt_email).toBe(EMAIL);
+    await stripe.subscriptions.cancel(subscriptionId);
+  });
+
+  // Stripes Test-IBAN …3003 bleibt mindestens drei Minuten „processing“. Belegt die Annahme, auf der
+  // firstPaymentPending beruht: Die Dauerspende ist schon aktiv, während die erste Lastschrift läuft.
+  // Und solange sie läuft, wird nichts ersetzt oder sofort beendet.
+  it('SEPA mit verzögertem Eingang: aktiv und „wird eingezogen“, Kündigen erst zum Periodenende', async () => {
+    const publishable = createStripeClient(config.stripe.publishableKey as string);
+    const method = await publishable.paymentMethods.create({
+      type: 'sepa_debit',
+      sepa_debit: { iban: 'DE08370400440532013003' },
+      billing_details: { name: 'E2E Verzögert', email: EMAIL },
+    });
+    const donor = createDonor();
+    const { subscriptionId, intentId } = await donor.start(method.id);
+    await stripe.paymentIntents.confirm(intentId, {
+      payment_method: method.id,
+      return_url: RETURN_URL,
+      mandate_data: mandateData,
+    });
+    expect((await stripe.paymentIntents.retrieve(intentId)).status).toBe('processing');
+    const status = await waitFor(
+      'Dauerspende aktiv',
+      async () => readJson(await donor.manage('GET', subscriptionId)),
+      (value) => value.status !== 'incomplete',
+    );
+    expect(status).toMatchObject({ status: 'active', firstPaymentPending: true });
+    // Eine zweite Dauerspende bleibt gesperrt, die laufende wird nicht ersetzt.
+    const second = await call(
+      'POST',
+      '/monthly',
+      donation('pm_card_visa', MONTHLY_EXPECTED),
+      donor.headers(subscriptionId),
+    );
+    expect(second.status).toBe(409);
+    const canceled = await readJson(await donor.manage('DELETE', subscriptionId));
+    expect(canceled).toMatchObject({ status: 'active', cancelAtPeriodEnd: true });
     await stripe.subscriptions.cancel(subscriptionId);
   });
 
