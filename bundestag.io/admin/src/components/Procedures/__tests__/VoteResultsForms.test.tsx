@@ -28,8 +28,11 @@ const voteResults = (votingRecommendation?: boolean | null) => ({
 const renderForm = (votingRecommendation?: boolean | null) =>
   render(<VoteResultsForm data={voteResults(votingRecommendation)} type="Gesetzgebung" procedureId={1} period={21} />);
 
+// recommendedDecision: only then does votingRecommendation false swap the result in the app
 const renderNamedPollForm = (votingRecommendation?: boolean | null) =>
-  render(<VoteResultsFormNamedPoll data={{ votingRecommendation }} procedureId="1" />);
+  render(
+    <VoteResultsFormNamedPoll data={{ votingDocument: 'recommendedDecision', votingRecommendation }} procedureId="1" />,
+  );
 
 const save = async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
@@ -76,6 +79,59 @@ describe.each([
     renderComponent(true);
     await save();
     expect(await screen.findByText('Procedure not found')).toBeTruthy();
+  });
+});
+
+describe('VoteResultsFormNamedPoll shows what the app does', () => {
+  beforeEach(() => {
+    post.mockReset();
+    post.mockResolvedValue({});
+  });
+
+  it('is off for "Antrag" with votingRecommendation false (the app does not swap) and saving keeps it so', async () => {
+    render(
+      <VoteResultsFormNamedPoll
+        data={{ votingDocument: 'mainDocument', votingRecommendation: false }}
+        procedureId="1"
+      />,
+    );
+    expect(toggle().getAttribute('aria-checked')).toBe('false');
+    expect((await save()).toggleDecision).toBe(true);
+  });
+
+  it('follows the choice stored with a hand assignment', () => {
+    render(
+      <VoteResultsFormNamedPoll
+        data={{ votingDocument: 'mainDocument', votingRecommendation: true }}
+        namedPoll={{ webId: '993', importedAt: '2026-12-10T08:00:00Z', swap: true }}
+        procedureId="1"
+      />,
+    );
+    expect(toggle().getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('shows the imported direction of a hand assignment without a choice', () => {
+    render(
+      <VoteResultsFormNamedPoll
+        data={{ votingDocument: 'recommendedDecision', votingRecommendation: false }}
+        namedPoll={{ webId: '967', importedAt: '2026-12-10T08:00:00Z' }}
+        procedureId="1"
+      />,
+    );
+    expect(toggle().getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('offers no switch before the first import of a hand assignment, so saving cannot override the title rule', () => {
+    render(
+      <VoteResultsFormNamedPoll
+        data={{ votingDocument: 'mainDocument', votingRecommendation: true }}
+        namedPoll={{ webId: '967' }}
+        procedureId="1"
+      />,
+    );
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Speichern' })).toBeNull();
+    expect(screen.getByText(/nächsten Import der Abstimmung 967/)).toBeTruthy();
   });
 });
 

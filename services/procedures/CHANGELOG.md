@@ -2,6 +2,8 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## [0.0.11](https://github.com/demokratie-live/democracy-development/compare/procedures@v0.0.10...procedures@v0.0.11) (2026-12-12)
+
 ## [0.0.10](https://github.com/demokratie-live/democracy-development/compare/procedures@v0.0.9...procedures@v0.0.10) (2026-11-04)
 
 * update node to 22.23.4 ([7a97c62](https://github.com/demokratie-live/democracy-development/commit/7a97c62cc40b763a4f19f675978ac430e3d499ce))

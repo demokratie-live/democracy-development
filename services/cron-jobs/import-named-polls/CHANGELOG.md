@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## [0.1.31](https://github.com/demokratie-live/democracy-development/compare/import-named-polls@v0.1.30...import-named-polls@v0.1.31) (2026-12-12)
+
+* findings of the adversarial review of the direction fix ([fc7adb3](https://github.com/demokratie-live/democracy-development/commit/fc7adb321880aa34a2ffb08ce5e3599878aa5ae1))
+* findings of the adversarial review of the named poll assignment ([05d462e](https://github.com/demokratie-live/democracy-development/commit/05d462e7d9aaea78ce849d839abf78153440ca06))
+* **import-named-polls:** fail the run when the poll list is incomplete ([58c2dfe](https://github.com/demokratie-live/democracy-development/commit/58c2dfe7bd2ce9ecedfbbcde7ae54beca368040f))
+* **import-named-polls:** load the poll list from bundestag.de, the bund.dev proxy is gone ([6bc1870](https://github.com/demokratie-live/democracy-development/commit/6bc1870217ee628717d735d4c0c8d433ff7a8c3a))
+* **import-named-polls:** match-open-polls leaves motion polls off bills ([00a42de](https://github.com/demokratie-live/democracy-development/commit/00a42dea8c85be2f0d3bbfd4f4f7a98008e49385))
+* **import-named-polls:** swap polls on a rejection that were assigned without a direction ([5f49ff0](https://github.com/demokratie-live/democracy-development/commit/5f49ff0f8be0c53826a48898482fc06d31428c25))
+
+### 🚀 Feature
+
+* **import-named-polls:** prefer polls assigned by hand, keep customData ([bff2f80](https://github.com/demokratie-live/democracy-development/commit/bff2f806c71703711a6d21e5cd3fd2e8a3aa651b))
+
 ## [0.1.30](https://github.com/demokratie-live/democracy-development/compare/import-named-polls@v0.1.29...import-named-polls@v0.1.30) (2026-11-04)
 
 * update node to 22.23.4 ([7a97c62](https://github.com/demokratie-live/democracy-development/commit/7a97c62cc40b763a4f19f675978ac430e3d499ce))

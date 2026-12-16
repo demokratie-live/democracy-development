@@ -42,6 +42,28 @@ export interface IProcedure extends MDocument, SchemaTimestampsConfig {
       votingRecommendation: boolean;
       partyVotes: IPartyVotes[];
     };
+    /**
+     * Named poll assigned by hand in the admin (bundestag.de/parlament/plenum/abstimmung/abstimmung?id=<webId>).
+     * It makes the procedure a named vote; the named poll import takes the result from this poll and
+     * never assigns another one automatically.
+     */
+    namedPoll?: {
+      webId?: string | null;
+      setAt?: Date | null;
+      /** last time the named poll import wrote voteResults from this poll */
+      importedAt?: Date | null;
+      /**
+       * "Ergebnis umdrehen" set by an editor for this poll. Unset: the import decides by the poll
+       * title ("Ablehnung …" is swapped). Other fields, e.g. voteResults.votingDocument from a hand
+       * entry or an earlier poll, never decide the direction of a poll assigned by hand.
+       */
+      swap?: boolean | null;
+    };
+    /**
+     * Vote dates an editor removed in the admin as wrong. The conference week import only sets a
+     * vote date at least one day after all of them; undo puts back the latest one.
+     */
+    clearedVoteDates?: Date[] | null;
   };
 }
 
@@ -143,6 +165,13 @@ const ProcedureSchema = new Schema(
           es_include_in_parent: true,
         },
       },
+      namedPoll: {
+        webId: { type: String, es_indexed: false },
+        setAt: { type: Date, es_indexed: false },
+        importedAt: { type: Date, es_indexed: false },
+        swap: { type: Boolean, es_indexed: false },
+      },
+      clearedVoteDates: { type: [Date], default: undefined, es_indexed: false },
     },
   },
   { timestamps: true },
@@ -152,6 +181,13 @@ ProcedureSchema.index({
   'importantDocuments.url': 1,
   'importantDocuments.type': 1,
 });
+
+// the named poll import looks up a hand-assigned procedure for every poll it reads;
+// a poll belongs to one procedure at most
+ProcedureSchema.index(
+  { 'customData.namedPoll.webId': 1 },
+  { unique: true, partialFilterExpression: { 'customData.namedPoll.webId': { $type: 'string' } } },
+);
 
 // https://github.com/demokratie-live/democracy-client/issues/1340
 // ProcedureSchema.plugin(diffHistory.plugin, { omit: ["updatedAt"] });

@@ -1,4 +1,4 @@
-import { Resolvers, VoteResults } from './types';
+import { Resolvers, VoteResults, VotingDocument } from './types';
 import { FilterQuery } from 'mongoose';
 
 import { PROCEDURE as PROCEDURE_DEFINITIONS } from '@democracy-deutschland/bundestag.io-definitions';
@@ -7,6 +7,7 @@ import axios from 'axios';
 import PROCEDURE_STATES from '../../config/procedureStates';
 import { IProcedure } from '@democracy-deutschland/bundestagio-common/dist/models/Procedure/schema';
 import { ConferenceWeekDetailModel } from '@democracy-deutschland/bundestagio-common';
+import { parseNamedPollWebId } from '../../services/namedPollWebId';
 
 const deputiesNumber = {
   19: {
@@ -457,6 +458,33 @@ const ProcedureResolvers: Resolvers = {
       { ProcedureModel },
     ) => {
       const procedure = await ProcedureModel.findOne({ procedureId });
+      if (!procedure) {
+        throw new Error(`Vorgang ${procedureId} nicht gefunden`);
+      }
+      // A poll assigned by hand: the choice is stored with the assignment, the import takes it from
+      // there (and from nothing else). Both direction fields are set, sync-procedures swaps only
+      // recommendedDecision + false. Before the first import there are no results to set yet.
+      if (procedure.customData?.namedPoll?.webId) {
+        const swap = toggleDecision === false;
+        await ProcedureModel.updateOne(
+          { procedureId },
+          {
+            $set: {
+              'customData.namedPoll.swap': swap,
+              ...(procedure.customData.voteResults
+                ? {
+                    'customData.voteResults.votingDocument': swap
+                      ? VotingDocument.RecommendedDecision
+                      : VotingDocument.MainDocument,
+                    'customData.voteResults.votingRecommendation': !swap,
+                  }
+                : {}),
+            },
+          },
+        );
+        return ProcedureModel.findOne({ procedureId });
+      }
+
       const { voteResults } = procedure.customData;
       voteResults.votingRecommendation = toggleDecision;
 
@@ -470,6 +498,125 @@ const ProcedureResolvers: Resolvers = {
       );
       return ProcedureModel.findOne({ procedureId });
     },
+    setProcedureNamedPoll: async (
+      _parent,
+      { procedureId, webId },
+      { ProcedureModel, NamedPollModel },
+    ) => {
+      const procedure = await ProcedureModel.findOne({ procedureId });
+      if (!procedure) {
+        throw new Error(`Vorgang ${procedureId} nicht gefunden`);
+      }
+      const id = parseNamedPollWebId(webId);
+      const assigned = procedure.customData?.namedPoll;
+
+      if (id === null) {
+        if (!assigned?.webId) {
+          return procedure;
+        }
+        // results the import took from the poll go with it; hand-entered ones (not imported yet) stay
+        await ProcedureModel.updateOne(
+          { procedureId },
+          {
+            $unset: {
+              'customData.namedPoll': 1,
+              ...(assigned.importedAt ? { 'customData.voteResults': 1 } : {}),
+            },
+          },
+        );
+        // the next import matches the poll automatically again, if it can
+        await NamedPollModel.updateOne(
+          { webId: assigned.webId, procedureId },
+          { $set: { procedureId: null } },
+        );
+        return ProcedureModel.findOne({ procedureId });
+      }
+
+      if (assigned?.webId === id) {
+        return procedure;
+      }
+      if (assigned?.webId) {
+        throw new Error(
+          `Vorgang ${procedureId} ist schon Abstimmung ${assigned.webId} zugeordnet. Bitte zuerst die Zuordnung entfernen.`,
+        );
+      }
+
+      const poll = await NamedPollModel.findOne({ webId: id });
+      if (!poll) {
+        throw new Error(
+          `Abstimmung ${id} ist nicht importiert. Bitte die ID prüfen oder nach dem nächsten Import erneut versuchen.`,
+        );
+      }
+      const taken = await ProcedureModel.findOne({
+        procedureId: { $ne: procedureId },
+        'customData.namedPoll.webId': id,
+      });
+      const owner =
+        taken?.procedureId ?? (poll.procedureId !== procedureId ? poll.procedureId : null);
+      if (owner) {
+        throw new Error(`Abstimmung ${id} ist schon Vorgang ${owner} zugeordnet`);
+      }
+
+      await ProcedureModel.updateOne(
+        { procedureId },
+        { $set: { 'customData.namedPoll': { webId: id, setAt: new Date() } } },
+      );
+      // this poll belongs to the procedure now; polls matched to it automatically before let go
+      await NamedPollModel.updateMany(
+        { procedureId, webId: { $ne: id } },
+        { $set: { procedureId: null } },
+      );
+      await NamedPollModel.updateOne({ webId: id }, { $set: { procedureId } });
+      return ProcedureModel.findOne({ procedureId });
+    },
+    clearProcedureVoteDate: async (_parent, { procedureId }, { ProcedureModel }) => {
+      const procedure = await ProcedureModel.findOne({ procedureId });
+      if (!procedure) {
+        throw new Error(`Vorgang ${procedureId} nicht gefunden`);
+      }
+      if (!procedure.voteDate) {
+        throw new Error(`Vorgang ${procedureId} hat kein Abstimmungsdatum`);
+      }
+      // only the date that was shown: the import may have set another one meanwhile
+      const result = await ProcedureModel.updateOne(
+        { procedureId, voteDate: procedure.voteDate },
+        {
+          $unset: { voteDate: 1 },
+          $addToSet: { 'customData.clearedVoteDates': procedure.voteDate },
+        },
+      );
+      if (result.matchedCount === 0) {
+        throw new Error('Das Abstimmungsdatum hat sich inzwischen geändert. Bitte neu laden.');
+      }
+      return ProcedureModel.findOne({ procedureId });
+    },
+    restoreProcedureVoteDate: async (_parent, { procedureId }, { ProcedureModel }) => {
+      const procedure = await ProcedureModel.findOne({ procedureId });
+      if (!procedure) {
+        throw new Error(`Vorgang ${procedureId} nicht gefunden`);
+      }
+      const cleared: Date[] = procedure.customData?.clearedVoteDates ?? [];
+      if (cleared.length === 0) {
+        throw new Error(`Vorgang ${procedureId} hat kein gelöschtes Abstimmungsdatum`);
+      }
+      if (procedure.voteDate) {
+        throw new Error(
+          `Vorgang ${procedureId} hat inzwischen ein Abstimmungsdatum; die gelöschten bleiben gelöscht`,
+        );
+      }
+      // back: the latest removed date; earlier removed dates keep blocking the import
+      const latest = cleared.reduce((a, b) => (new Date(b) > new Date(a) ? b : a));
+      const result = await ProcedureModel.updateOne(
+        { procedureId, voteDate: null },
+        { $set: { voteDate: latest }, $pull: { 'customData.clearedVoteDates': latest } },
+      );
+      if (result.matchedCount === 0) {
+        throw new Error(
+          `Vorgang ${procedureId} hat inzwischen ein Abstimmungsdatum; die gelöschten bleiben gelöscht`,
+        );
+      }
+      return ProcedureModel.findOne({ procedureId });
+    },
   },
 
   Procedure: {
@@ -479,7 +626,11 @@ const ProcedureResolvers: Resolvers = {
       return [];
     },
     namedVote: (procedure) => {
-      const namedVote = procedure.history.some((h) => {
+      // assigned by hand in the admin, e.g. when DIP lists the vote as an ordinary one
+      if (procedure.customData?.namedPoll?.webId) {
+        return true;
+      }
+      const namedVote = (procedure.history ?? []).some((h) => {
         if (h.decision) {
           return h.decision.some((decision) => {
             if (

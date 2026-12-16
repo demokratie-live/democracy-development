@@ -1,5 +1,5 @@
 import { PlaywrightCrawler, PlaywrightCrawlingContext } from 'crawlee';
-import { BASE_URL, CRAWLER_LABELS, MAX_CONCURRENCY, MAX_REQUESTS_PER_MINUTE } from '../constants';
+import { BASE_URL, CRAWLER_LABELS, MAX_CONCURRENCY, MAX_REQUESTS_PER_MINUTE, ONLY_WEB_IDS } from '../constants';
 import dayjs from 'dayjs';
 import 'dayjs/locale/de';
 import customParseFormat from 'dayjs/plugin/customParseFormat';
@@ -25,7 +25,17 @@ const crawler = new PlaywrightCrawler({
 dayjs.extend(customParseFormat);
 dayjs.locale('de');
 
+// the list of named polls, straight from bundestag.de like the poll pages and the deputy lists
+// (the bund.dev proxy no longer answers, so the import got no new polls)
+const listUrl = (offset: number) =>
+  `${BASE_URL}/ajax/filterlist/de/parlament/plenum/abstimmung/484422-484422?&offset=${offset}&noFilterSet=true&view=resultjson`;
+
+// polls the list pages delivered, and how many bundestag.de says there are
+const listed = { polls: 0, hits: 0 };
+
 export const crawl = async () => {
+  listed.polls = 0;
+  listed.hits = 0;
   console.log({
     requestHandler: router,
     maxConcurrency: MAX_CONCURRENCY,
@@ -33,13 +43,18 @@ export const crawl = async () => {
   });
   await crawler.run([
     {
-      url: `https://bundestag.api.proxy.bund.dev/ajax/filterlist/de/parlament/plenum/abstimmung/484422-484422?&offset=0&noFilterSet=true&view=resultjson`,
+      url: listUrl(0),
       label: CRAWLER_LABELS.LIST,
       userData: {
         offset: 0,
       },
     },
   ]);
+  // A list page that fails ends the paging without an error from crawlee. Fail the run instead of
+  // reporting success: that is how the dead bund.dev proxy went unnoticed for months.
+  if (listed.polls === 0 || listed.polls < listed.hits) {
+    throw new Error(`poll list incomplete: ${listed.polls} of ${listed.hits} polls listed (${listUrl(0)})`);
+  }
 };
 
 router.addDefaultHandler(({ log }) => {
@@ -52,6 +67,8 @@ router.addHandler(CRAWLER_LABELS.LIST, async ({ crawler, response }) => {
   // The response body is now JSON.
   const bodyText = await response.text();
   const data = JSON.parse(bodyText) as NamedPollsListResponse;
+  listed.polls += data.items.length;
+  listed.hits = Math.max(listed.hits, data.meta.hits ?? 0);
 
   for (const poll of data.items) {
     const url = poll.href.startsWith('http') ? poll.href : `${BASE_URL}${poll.href}`;
@@ -68,6 +85,9 @@ router.addHandler(CRAWLER_LABELS.LIST, async ({ crawler, response }) => {
     const votesNA = poll.votes.absent; // mapped from 'absent' to 'na'.
 
     const { id } = getUrlParams(url);
+    if (ONLY_WEB_IDS.length > 0 && !ONLY_WEB_IDS.includes(String(id))) {
+      continue;
+    }
     const userData = {
       id,
       url,
@@ -99,7 +119,7 @@ router.addHandler(CRAWLER_LABELS.LIST, async ({ crawler, response }) => {
     const newOffset = data.meta.offset + data.meta.limit;
     await crawler.addRequests([
       {
-        url: `https://bundestag.api.proxy.bund.dev/ajax/filterlist/de/parlament/plenum/abstimmung/484422-484422?&offset=${newOffset}&noFilterSet=true&view=resultjson`,
+        url: listUrl(newOffset),
         label: CRAWLER_LABELS.LIST,
         userData: { offset: newOffset },
       },

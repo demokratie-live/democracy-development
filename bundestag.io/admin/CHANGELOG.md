@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## [3.11.0](https://github.com/demokratie-live/democracy-development/compare/bundestag.io-admin@v3.10.0...bundestag.io-admin@v3.11.0) (2026-12-12)
+
+* **admin:** pin the date in the mock API to-do test ([ea88316](https://github.com/demokratie-live/democracy-development/commit/ea8831611bb36cde4f2b26a4574c0c251b11bc40))
+* findings of the adversarial review of the direction fix ([fc7adb3](https://github.com/demokratie-live/democracy-development/commit/fc7adb321880aa34a2ffb08ce5e3599878aa5ae1))
+* findings of the adversarial review of the named poll assignment ([05d462e](https://github.com/demokratie-live/democracy-development/commit/05d462e7d9aaea78ce849d839abf78153440ca06))
+* findings of the adversarial review of the vote date removal ([4c5e96f](https://github.com/demokratie-live/democracy-development/commit/4c5e96f8c26cc1625b3595a97efbba6967949c5a))
+
+### 🚀 Feature
+
+* **admin:** assign a named poll on the procedure page ([8b4ef88](https://github.com/demokratie-live/democracy-development/commit/8b4ef888c90ffb29910ba9d674651d81ac99b1d3))
+* remove a wrong vote date in the admin, import only sets a later one ([0a8d2b2](https://github.com/demokratie-live/democracy-development/commit/0a8d2b23904772bf885bc0788738920706bf36be))
+
 ## [3.10.0](https://github.com/demokratie-live/democracy-development/compare/bundestag.io-admin@v3.9.0...bundestag.io-admin@v3.10.0) (2026-11-17)
 
 ### 🚀 Feature

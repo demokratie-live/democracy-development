@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## [1.2.5](https://github.com/demokratie-live/democracy-development/compare/democracy-app.de@v1.2.4...democracy-app.de@v1.2.5) (2026-12-12)
+
+* **desktop:** show "abgestimmt" / "Termin noch offen" instead of "Invalid Date" ([83eef0d](https://github.com/demokratie-live/democracy-development/commit/83eef0de4129c459dca16f9886530f19b37c0216))
+* **desktop:** show "keine Abstimmung" for finished procedures without vote ([deb4494](https://github.com/demokratie-live/democracy-development/commit/deb44942caf526315d6226cd766db5263d1c558d))
+* **desktop:** use `completed` instead of `list` for "keine Abstimmung" ([463075d](https://github.com/demokratie-live/democracy-development/commit/463075ded9f323d1d7c4b4395f46cb3ea0623d0c))
+
 ## [1.2.4](https://github.com/demokratie-live/democracy-development/compare/democracy-app.de@v1.2.3...democracy-app.de@v1.2.4) (2026-11-18)
 
 * **app:** use fetch in graphql proxy ([918719c](https://github.com/demokratie-live/democracy-development/commit/918719c0d799a546dec49cfd5d7736c51a27195f))

@@ -2,6 +2,8 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## [1.1.16](https://github.com///compare/crawler@v1.1.15...crawler@v1.1.16) (2026-12-12)
+
 ## [1.1.15](https://github.com///compare/crawler@v1.1.14...crawler@v1.1.15) (2026-11-18)
 
 * ignore tsup temp config in eslint ([d1d711e](https://github.com///commit/d1d711eed5d24f81d3dbfa2a8db140743012dcd0))

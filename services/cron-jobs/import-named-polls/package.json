@@ -1,6 +1,6 @@
 {
   "name": "import-named-polls",
-  "version": "0.1.30",
+  "version": "0.1.31",
   "main": "build/index.js",
   "license": "Apache-2.0",
   "engines": {
@@ -12,7 +12,9 @@
     "lint:ts": "tsc --noEmit",
     "lint:exports": "ts-unused-exports ./tsconfig.json --excludePathsFromReport=generated --excludePathsFromReport=resolvers --excludePathsFromReport=/schemas",
     "build": "tsc",
-    "start": "node -r dotenv/config ./build/index.js dotenv_config_path=./.env"
+    "start": "node -r dotenv/config ./build/index.js dotenv_config_path=./.env",
+    "match-open-polls": "node -r dotenv/config ./build/match-open-polls.js dotenv_config_path=./.env",
+    "test": "tsc && node --test \"build/__tests__/*.test.js\""
   },
   "dependencies": {
     "@democracy-deutschland/bundestag.io-definitions": "^1.0.2",

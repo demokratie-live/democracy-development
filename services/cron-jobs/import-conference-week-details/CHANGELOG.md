@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## [0.1.45](https://github.com/demokratie-live/democracy-development/compare/import-conference-week-details@v0.1.44...import-conference-week-details@v0.1.45) (2026-12-12)
+
+* findings of the adversarial review of the vote date removal ([4c5e96f](https://github.com/demokratie-live/democracy-development/commit/4c5e96f8c26cc1625b3595a97efbba6967949c5a))
+
+### 🚀 Feature
+
+* remove a wrong vote date in the admin, import only sets a later one ([0a8d2b2](https://github.com/demokratie-live/democracy-development/commit/0a8d2b23904772bf885bc0788738920706bf36be))
+
 ## [0.1.44](https://github.com/demokratie-live/democracy-development/compare/import-conference-week-details@v0.1.43...import-conference-week-details@v0.1.44) (2026-11-18)
 
 * ignore tsup temp config in eslint ([d1d711e](https://github.com/demokratie-live/democracy-development/commit/d1d711eed5d24f81d3dbfa2a8db140743012dcd0))

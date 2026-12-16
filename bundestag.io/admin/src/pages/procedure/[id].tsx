@@ -11,6 +11,7 @@ import { lastListHref, LIST_PATH } from '../../components/Procedures/listHref';
 import { ProcedureHeader, type ProtocolEntry } from '../../components/Procedures/ProcedureHeader';
 import VoteResultsForm from '../../components/Procedures/VoteResultsForm';
 import { VoteResultsFormNamedPoll } from '../../components/Procedures/VoteResultsFormNamedPoll';
+import { NamedPollAssignment } from '../../components/Procedures/NamedPollAssignment';
 import { VoteResultTextHelper } from '../../components/Procedures/VoteResultTextHelper';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { PROCEDURE } from '../../graphql/queries/procedure';
@@ -30,7 +31,7 @@ const BackLink = () => {
 const Procedure: React.FC = () => {
   const router = useRouter();
 
-  const { data, loading, error } = useQuery(PROCEDURE, {
+  const { data, loading, error, refetch } = useQuery(PROCEDURE, {
     variables: {
       procedureId: router.query.id || '',
     },
@@ -74,7 +75,7 @@ const Procedure: React.FC = () => {
   return (
     <Layout title={title}>
       <BackLink />
-      <ProcedureHeader {...data.procedure} plenaryProtocols={plenaryProtocols} />
+      <ProcedureHeader {...data.procedure} plenaryProtocols={plenaryProtocols} onVoteDateChange={() => refetch()} />
 
       {!namedVote && (
         <section aria-labelledby="passages-heading" className="mt-6">
@@ -85,12 +86,24 @@ const Procedure: React.FC = () => {
         </section>
       )}
 
+      <NamedPollAssignment
+        procedureId={procedureId}
+        webId={customData?.namedPoll?.webId}
+        setAt={customData?.namedPoll?.setAt}
+        importedAt={customData?.namedPoll?.importedAt}
+        onChange={() => refetch()}
+      />
+
       <section aria-labelledby="result-heading" className="mt-8 border-t pt-6">
         <h2 id="result-heading" className="mb-4 text-lg font-semibold">
           Ergebnis
         </h2>
         {namedVote ? (
-          <VoteResultsFormNamedPoll data={customData.voteResults} procedureId={procedureId} />
+          <VoteResultsFormNamedPoll
+            data={customData.voteResults}
+            namedPoll={customData?.namedPoll}
+            procedureId={procedureId}
+          />
         ) : (
           <VoteResultsForm
             data={customData.voteResults}

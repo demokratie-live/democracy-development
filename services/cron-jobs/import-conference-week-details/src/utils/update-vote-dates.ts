@@ -76,6 +76,28 @@ export async function fetchRecentConferenceWeeks(limit = 5): Promise<IConference
     .lean();
 }
 
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Pure function: Filter that skips procedures whose vote dates an editor removed as wrong
+ * (customData.clearedVoteDates), unless this vote date is at least one day after all of them.
+ * So a wrong date never comes back, but a vote that really takes place later still gets its date.
+ * A missing list matches: `$not: { $gt }` is true when no element is greater.
+ */
+export function onlyAfterClearedVoteDates(voteDate: Date) {
+  return {
+    'customData.clearedVoteDates': { $not: { $gt: new Date(voteDate.getTime() - ONE_DAY_MS) } },
+  };
+}
+
+/**
+ * Pure function: Vote dates in ascending order, so for a procedure listed in several sessions the
+ * latest date is written last and wins (newest week first let the oldest one win).
+ */
+export function inVoteDateOrder<T>(dateGroups: Map<string, T>): [string, T][] {
+  return [...dateGroups.entries()].sort(([a], [b]) => a.localeCompare(b));
+}
+
 /**
  * Database access: Updates procedures with a specific vote date
  */
@@ -83,7 +105,10 @@ export async function updateProceduresVoteDate(
   procedureIds: string[],
   voteDate: Date,
 ): Promise<{ modifiedCount: number; matchedCount: number }> {
-  const result = await ProcedureModel.updateMany({ procedureId: { $in: procedureIds } }, { $set: { voteDate } });
+  const result = await ProcedureModel.updateMany(
+    { procedureId: { $in: procedureIds }, ...onlyAfterClearedVoteDates(voteDate) },
+    { $set: { voteDate } },
+  );
 
   return {
     modifiedCount: result.modifiedCount,
@@ -108,7 +133,7 @@ export async function updateProcedureVoteDates(): Promise<{ modifiedCount: numbe
   const dateGroups = groupProcedureIdsByDate(weeks);
   let totalModified = 0;
 
-  for (const [dateKey, group] of dateGroups) {
+  for (const [dateKey, group] of inVoteDateOrder(dateGroups)) {
     const result = await updateProceduresVoteDate(group.procedureIds, group.date);
 
     if (result.modifiedCount > 0) {

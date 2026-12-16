@@ -2,6 +2,8 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## [1.2.1](https://github.com/demokratie-live/democracy-development/compare/non-named-votes-ai@v1.2.0...non-named-votes-ai@v1.2.1) (2026-12-12)
+
 ## [1.2.0](https://github.com/demokratie-live/democracy-development/compare/non-named-votes-ai@v1.1.8...non-named-votes-ai@v1.2.0) (2026-11-13)
 
 * **non-named-votes-ai:** build PDF URL from allowed origin ([980ee17](https://github.com/demokratie-live/democracy-development/commit/980ee17e8af05da680cd4506a9449cbbb956419a))
