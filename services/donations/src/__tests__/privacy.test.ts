@@ -45,7 +45,14 @@ describe('Datensparsame Logs', () => {
         headers: { 'content-type': 'application/json', 'idempotency-key': key, 'x-forwarded-for': CLIENT_IP },
         body: typeof body === 'string' ? body : JSON.stringify(body),
       });
-    const body = { amountCents: 1000, email: EMAIL, paymentMethodId: 'pm_1', platform: 'android', name: NAME };
+    const body = {
+      amountCents: 1000,
+      email: EMAIL,
+      paymentMethodId: 'pm_1',
+      platform: 'android',
+      name: NAME,
+      expectedChargedAmountCents: 1000,
+    };
 
     expect((await donate('3f2504e0-4f89-41d3-9a0c-0305e82c3301', body)).status).toBe(200);
     expect((await donate('3f2504e0-4f89-41d3-9a0c-0305e82c3302', body)).status).toBe(502);
@@ -121,7 +128,13 @@ describe('Datensparsame Logs', () => {
         'idempotency-key': '3f2504e0-4f89-41d3-9a0c-0305e82c3304',
         'x-forwarded-for': CLIENT_IP,
       },
-      body: JSON.stringify({ amountCents: 1000, email: EMAIL, paymentMethodId: 'pm_1', platform: 'ios' }),
+      body: JSON.stringify({
+        amountCents: 1000,
+        email: EMAIL,
+        paymentMethodId: 'pm_1',
+        platform: 'ios',
+        expectedChargedAmountCents: 1000,
+      }),
     });
     expect(created.status).toBe(200);
     expect((await fetch(`${server.url}/monthly`, { method: 'DELETE', headers: donor.headers })).status).toBe(200);

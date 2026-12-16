@@ -61,9 +61,11 @@ export const validateIdempotencyKey = (value: unknown): string => {
 const normalizeAppVersion = (value: unknown): string | null =>
   typeof value === 'string' && APP_VERSION.test(value) ? value : null;
 
-/** Optional: total amount in cents the app displayed (integer). */
-const validateExpectedAmount = (value: unknown): number | null => {
-  if (value === undefined || value === null) return null;
+/**
+ * Total amount in cents the app displayed (integer). Required: without it a changed fee rate would be
+ * charged without the donor having seen the amount (`amount_changed`).
+ */
+const validateExpectedAmount = (value: unknown): number => {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
     throw new DonationError('invalid_request');
   }

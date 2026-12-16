@@ -46,6 +46,8 @@ export const buildApp = async (deps: AppDeps): Promise<DonationsApp> => {
     trustProxy: (_address: string, hop: number) => hop < 1,
     bodyLimit: JSON_BODY_LIMIT,
     return503OnClosing: true,
+    // No automatic HEAD routes: they would bypass the per-route rate limits and still call Stripe.
+    exposeHeadRoutes: false,
   });
 
   await app.register(rateLimit, {

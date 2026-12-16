@@ -4,7 +4,7 @@ import type { DonationConfig } from '../config';
 import { findOwnSubscription, readDonorCredentials } from '../donorKey';
 import { DonationError } from '../errors';
 import { chargedAmountCents } from '../fees';
-import { idOf, isoDate, isScheduledToEnd } from '../handlers/shared';
+import { firstPaymentInFlight, idOf, isoDate, isScheduledToEnd } from '../handlers/shared';
 import { donationLog } from '../log';
 import { stripeErrorCode, toDonationError } from '../stripeHelpers';
 import { validateAmountUpdate, validateIdempotencyKey } from '../validation';
@@ -27,7 +27,7 @@ export const portalReturnRoute = async (_request: FastifyRequest, reply: Fastify
   reply.header('Cache-Control', 'no-store').redirect(APP_RETURN_URL, 302);
 
 type PublicStatus = 'incomplete' | 'active' | 'past_due' | 'canceled' | 'incomplete_expired';
-const STATUS: Record<Stripe.Subscription.Status, PublicStatus> = {
+const STATUS: Partial<Record<Stripe.Subscription.Status, PublicStatus>> = {
   incomplete: 'incomplete',
   incomplete_expired: 'incomplete_expired',
   active: 'active',
@@ -103,7 +103,8 @@ export const createManageRoutes = ({ config, stripe, portalReturnPath }: ManageD
     const invoice = subscription.latest_invoice as Stripe.Invoice | null;
     const method = subscription.default_payment_method as Stripe.PaymentMethod | null;
     return {
-      status: STATUS[subscription.status],
+      // Unknown future statuses: show as payment trouble rather than dropping the field.
+      status: STATUS[subscription.status] ?? 'past_due',
       cancelAtPeriodEnd: isScheduledToEnd(subscription),
       amountCents,
       baseAmountCents: Number(subscription.metadata?.base_amount) || amountCents,
@@ -178,7 +179,8 @@ export const createManageRoutes = ({ config, stripe, portalReturnPath }: ManageD
     }),
 
     cancel: handle('cancel', async (subscription) => {
-      if (subscription.status === 'active' && !isScheduledToEnd(subscription)) {
+      const ongoing = subscription.status === 'active' || subscription.status === 'trialing';
+      if (ongoing && !isScheduledToEnd(subscription)) {
         // At the end of the paid month; a first direct debit in progress is still collected.
         const updated = await stripe.subscriptions.update(subscription.id, {
           cancel_at_period_end: true,
@@ -187,6 +189,7 @@ export const createManageRoutes = ({ config, stripe, portalReturnPath }: ManageD
         donationLog.info('Dauerspende zum Periodenende gekündigt', { stripeId: subscription.id });
         return toStatus(updated);
       }
+      if (await firstPaymentInFlight(stripe, subscription)) throw new DonationError('payment_in_progress');
       if (CANCEL_IMMEDIATELY.has(subscription.status)) {
         const canceled = await stripe.subscriptions.cancel(subscription.id, { expand: EXPAND });
         donationLog.info('Dauerspende sofort beendet', { stripeId: subscription.id });
@@ -196,12 +199,12 @@ export const createManageRoutes = ({ config, stripe, portalReturnPath }: ManageD
       return toStatus(subscription);
     }),
 
-    portalSession: handle('portal', async (subscription, request) => {
+    portalSession: handle('portal', async (subscription) => {
       const session = await stripe.billingPortal.sessions.create({
         customer: idOf(subscription.customer) as string,
         configuration: config.stripe.portalConfigurationId ?? undefined,
-        // Behind the ingress (trusted as the only proxy) this is the public https address.
-        return_url: `${request.protocol}://${request.host}${portalReturnPath}`,
+        // Configured, not from request headers: Stripe shows this link on its own page.
+        return_url: `${config.publicUrl}${portalReturnPath}`,
         locale: 'de',
       });
       return { url: session.url };

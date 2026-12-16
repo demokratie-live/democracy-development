@@ -27,7 +27,12 @@ const signingKey = `whsec_${randomBytes(16).toString('hex')}`;
 const RETURN_URL = 'https://example.org/e2e-return';
 const EMAIL = 'e2e-spende@example.org';
 
-const config = loadDonationConfig({ ...process.env, DONATIONS_ENABLED: 'true', STRIPE_WEBHOOK_SECRET: signingKey });
+const config = loadDonationConfig({
+  DONATIONS_PUBLIC_URL: 'http://localhost:3000',
+  ...process.env,
+  DONATIONS_ENABLED: 'true',
+  STRIPE_WEBHOOK_SECRET: signingKey,
+});
 const stripe = createStripeClient(secretKey);
 let server: Awaited<ReturnType<typeof startServer>>;
 

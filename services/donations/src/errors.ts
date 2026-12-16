@@ -18,6 +18,7 @@ export type DonationErrorCode =
   | 'not_found'
   | 'not_active'
   | 'subscription_exists'
+  | 'payment_in_progress'
   | 'rate_limited'
   | 'donations_disabled'
   | 'invalid_signature'
@@ -39,6 +40,8 @@ const MESSAGES: Record<DonationErrorCode, string> = {
   not_found: 'Es wurde keine Dauerspende gefunden.',
   not_active: 'Diese Dauerspende ist nicht aktiv.',
   subscription_exists: 'Du hast bereits eine aktive Dauerspende. Du kannst sie unter „Dauerspende verwalten“ ändern.',
+  payment_in_progress:
+    'Die erste Zahlung Deiner Dauerspende wird gerade verarbeitet. Bitte versuche es in ein paar Minuten noch einmal.',
   rate_limited: 'Zu viele Versuche. Bitte warte ein paar Minuten.',
   donations_disabled: 'Spenden in der App sind gerade nicht möglich. Du kannst gerne per Überweisung spenden.',
   invalid_signature: 'Ungültige Signatur.',
@@ -52,6 +55,7 @@ const STATUS: Partial<Record<DonationErrorCode, number>> = {
   amount_changed: 409,
   not_active: 409,
   subscription_exists: 409,
+  payment_in_progress: 409,
   idempotency_conflict: 409,
   rate_limited: 429,
   donations_disabled: 503,

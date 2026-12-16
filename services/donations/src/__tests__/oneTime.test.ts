@@ -46,6 +46,7 @@ const body = {
   paymentMethodId: 'pm_123',
   platform: 'ios',
   appVersion: '1.6.0',
+  expectedChargedAmountCents: 1041,
 };
 
 describe('POST /donations/v1/one-time', () => {
@@ -113,7 +114,9 @@ describe('POST /donations/v1/one-time', () => {
     const stripe = fakeStripe();
     const post = await start(stripe);
 
-    expect((await post({ ...body, email: undefined, coverFees: false })).status).toBe(200);
+    expect((await post({ ...body, email: undefined, coverFees: false, expectedChargedAmountCents: 1000 })).status).toBe(
+      200,
+    );
     expect(stripe.customers.list).not.toHaveBeenCalled();
     expect(stripe.paymentIntents.create.mock.calls[0][0]).toMatchObject({
       customer: undefined,

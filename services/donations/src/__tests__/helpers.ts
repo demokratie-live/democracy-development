@@ -16,6 +16,7 @@ export const testEnv = {
   STRIPE_PAYMENT_METHOD_CONFIGURATION_ID: 'pmc_test',
   STRIPE_DONATION_PRODUCT_ID: 'prod_test',
   STRIPE_PORTAL_CONFIGURATION_ID: 'bpc_test',
+  DONATIONS_PUBLIC_URL: 'https://api.example.org',
   STRIPE_PORTAL_LOGIN_URL: 'https://billing.stripe.com/p/login/test_1',
 };
 

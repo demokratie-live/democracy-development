@@ -81,7 +81,8 @@ describe('Zugriff auf eine Dauerspende', () => {
   it.each(routes)('%s %s: falscher Schlüssel, fehlende oder fremde Abo-Nummer ändern nichts', async (method, path) => {
     const stripe = fakeStripe();
     const request = await start(stripe);
-    const body = method === 'PATCH' ? { amountCents: 1000, coverFees: false } : undefined;
+    const body =
+      method === 'PATCH' ? { amountCents: 1000, coverFees: false, expectedChargedAmountCents: 1000 } : undefined;
     const send = (headers: Record<string, string>) =>
       request(method, path, body, { 'idempotency-key': IDEMPOTENCY_KEY, ...headers });
 
@@ -149,7 +150,12 @@ describe('PATCH /donations/v1/monthly', () => {
   it('ändert den Betrag ab der nächsten Abbuchung ohne anteilige Verrechnung', async () => {
     const stripe = fakeStripe();
     const request = await start(stripe);
-    const response = await request('PATCH', '/monthly', { amountCents: 1000, coverFees: false }, writeHeaders);
+    const response = await request(
+      'PATCH',
+      '/monthly',
+      { amountCents: 1000, coverFees: false, expectedChargedAmountCents: 1000 },
+      writeHeaders,
+    );
     expect(response.status).toBe(200);
     expect(await readJson(response)).toMatchObject({ amountCents: 1000, baseAmountCents: 1000, coverFees: false });
     expect(stripe.subscriptions.update).toHaveBeenCalledWith(
@@ -172,7 +178,16 @@ describe('PATCH /donations/v1/monthly', () => {
   it('lässt einen unveränderten Betrag in Ruhe', async () => {
     const stripe = fakeStripe();
     const request = await start(stripe);
-    expect((await request('PATCH', '/monthly', { amountCents: 500, coverFees: true }, writeHeaders)).status).toBe(200);
+    expect(
+      (
+        await request(
+          'PATCH',
+          '/monthly',
+          { amountCents: 500, coverFees: true, expectedChargedAmountCents: 539 },
+          writeHeaders,
+        )
+      ).status,
+    ).toBe(200);
     expect(stripe.subscriptions.update).not.toHaveBeenCalled();
   });
 
@@ -182,7 +197,11 @@ describe('PATCH /donations/v1/monthly', () => {
     const patch = (body: unknown, headers = writeHeaders as Record<string, string>) =>
       request('PATCH', '/monthly', body, headers);
 
-    await expectError(await patch({ amountCents: 100, coverFees: false }), 400, 'amount_out_of_range');
+    await expectError(
+      await patch({ amountCents: 100, coverFees: false, expectedChargedAmountCents: 100 }),
+      400,
+      'amount_out_of_range',
+    );
     await expectError(await patch({ amountCents: 1000 }), 400, 'invalid_request');
     await expectError(
       await patch({ amountCents: 1000, coverFees: true, expectedChargedAmountCents: 1000 }),
@@ -190,7 +209,7 @@ describe('PATCH /donations/v1/monthly', () => {
       'amount_changed',
     );
     await expectError(
-      await patch({ amountCents: 1000, coverFees: false }, donor.headers),
+      await patch({ amountCents: 1000, coverFees: false, expectedChargedAmountCents: 1000 }, donor.headers),
       400,
       'invalid_idempotency_key',
     );
@@ -202,7 +221,12 @@ describe('PATCH /donations/v1/monthly', () => {
     async (overrides) => {
       const stripe = fakeStripe(subscription(overrides));
       const request = await start(stripe);
-      const response = await request('PATCH', '/monthly', { amountCents: 1000, coverFees: false }, writeHeaders);
+      const response = await request(
+        'PATCH',
+        '/monthly',
+        { amountCents: 1000, coverFees: false, expectedChargedAmountCents: 1000 },
+        writeHeaders,
+      );
       await expectError(response, 409, 'not_active');
       expect(stripe.subscriptions.update).not.toHaveBeenCalled();
     },
@@ -229,6 +253,26 @@ describe('DELETE /donations/v1/monthly', () => {
     expect(stripe.subscriptions.cancel).toHaveBeenCalledWith('sub_1', expect.anything());
   });
 
+  it.each(['processing', 'succeeded'])(
+    'beendet eine unbezahlte Dauerspende nicht, solange die erste Zahlung läuft (%s)',
+    async (intentStatus) => {
+      const stripe = fakeStripe(subscription({ status: 'incomplete', latest_invoice: { id: 'in_1', status: 'open' } }));
+      stripe.invoicePayments.list.mockResolvedValueOnce({
+        data: [{ payment: { payment_intent: { status: intentStatus, last_payment_error: null } } }],
+      } as never);
+      await expectError(await (await start(stripe))('DELETE'), 409, 'payment_in_progress');
+      expect(stripe.subscriptions.cancel).not.toHaveBeenCalled();
+    },
+  );
+
+  it('beendet eine unbezahlte Dauerspende, deren Zahlung abgelehnt wurde', async () => {
+    const stripe = fakeStripe(subscription({ status: 'incomplete', latest_invoice: { id: 'in_1', status: 'open' } }));
+    stripe.invoicePayments.list.mockResolvedValueOnce({
+      data: [{ payment: { payment_intent: { status: 'requires_payment_method', last_payment_error: null } } }],
+    } as never);
+    expect((await readJson(await (await start(stripe))('DELETE'))).status).toBe('canceled');
+  });
+
   it.each([{ cancel_at_period_end: true }, { status: 'canceled' }])('ist wiederholbar (%o)', async (overrides) => {
     const stripe = fakeStripe(subscription(overrides));
     expect((await (await start(stripe))('DELETE')).status).toBe(200);
@@ -244,16 +288,16 @@ describe('POST /donations/v1/monthly/portal-session', () => {
       await start(stripe)
     )('POST', '/monthly/portal-session', undefined, {
       ...donor.headers,
-      // So setzt es der Ingress, dem der Dienst als einzigem Proxy vertraut
-      'x-forwarded-proto': 'https',
-      'x-forwarded-host': 'internal.api.democracy-app.de',
+      // Weitergeleitete Header ändern die Rücksprung-Adresse nicht (sonst Phishing-Link im Portal)
+      'x-forwarded-proto': 'http',
+      'x-forwarded-host': 'evil.example',
     });
     expect(response.status).toBe(200);
     expect(await readJson(response)).toEqual({ url: 'https://billing.stripe.com/p/session/test_1' });
     expect(stripe.billingPortal.sessions.create).toHaveBeenCalledWith({
       customer: 'cus_1',
       configuration: 'bpc_test',
-      return_url: 'https://internal.api.democracy-app.de/donations/v1/monthly/portal-return',
+      return_url: 'https://api.example.org/donations/v1/monthly/portal-return',
       locale: 'de',
     });
   });

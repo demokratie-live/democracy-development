@@ -20,27 +20,32 @@ Kubernetes-API-Zugriff braucht der Dienst nicht (`automountServiceAccountToken: 
 
 Alle Werte kommen aus Umgebungsvariablen. Vorlage: [`.env.example`](./.env.example).
 
-| Variable                                                                                  | Pflicht    | Bedeutung                                                                    |
-| ----------------------------------------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------- |
-| `DONATIONS_ENABLED`                                                                       | –          | `true` schaltet Spenden ein. Alles andere: Kill-Switch (siehe 3.)            |
-| `STRIPE_SECRET_KEY`                                                                       | bei `true` | Eingeschränkter Schlüssel `rk_…` (empfohlen, siehe 2.2) oder `sk_…`          |
-| `STRIPE_PUBLISHABLE_KEY`                                                                  | bei `true` | `pk_…`, gleicher Modus (test/live) wie der Secret Key                        |
-| `STRIPE_WEBHOOK_SECRET`                                                                   | bei `true` | Signing Secret des Webhook-Endpoints `whsec_…`                               |
-| `STRIPE_PAYMENT_METHOD_CONFIGURATION_ID`                                                  | bei `true` | Zahlungsprofil `pmc_…`                                                       |
-| `DONATION_MONTHLY_ENABLED`                                                                | –          | `false` bietet nur Einzelspenden an (Standard `true`)                        |
-| `STRIPE_DONATION_PRODUCT_ID`                                                              | monatlich  | Produkt `prod_…`, zu dem die Preise der Dauerspenden gehören                 |
-| `STRIPE_PORTAL_CONFIGURATION_ID`                                                          | monatlich  | Kundenportal-Konfiguration `bpc_…`                                           |
-| `STRIPE_PORTAL_LOGIN_URL`                                                                 | –          | Login-Link des Kundenportals (siehe 2.6)                                     |
-| `DONATION_MIN_CENTS`, `DONATION_MAX_CENTS`                                                | –          | Betragsgrenzen in Cent (Standard 500 und 100000)                             |
-| `DONATION_PRESETS_ONE_TIME`, `DONATION_PRESETS_MONTHLY`                                   | –          | Betragsvorschläge in Cent, kommagetrennt                                     |
-| `DONATION_DEFAULT_INTERVAL`                                                               | –          | Vorauswahl in der App: `monthly` (Standard) oder `one_time`                  |
-| `DONATION_FEE_*`                                                                          | –          | Gebührensätze für die freiwillige Gebührenübernahme                          |
-| `DONATION_BANK_*`                                                                         | –          | Bankverbindung für Überweisungen (wird in der App angezeigt)                 |
-| `DONATION_PRIVACY_URL`, `DONATION_NONPROFIT_PROOF_URL`, `DONATION_SIMPLIFIED_RECEIPT_URL` | –          | Rechtstexte                                                                  |
-| `DONATION_MERCHANT_DISPLAY_NAME`, `DONATION_RECEIPT_ORGANIZATION`                         | –          | Name im Zahlungsfenster und im Verwendungszweck                              |
-| `DONATION_RATE_LIMIT_SALT`                                                                | –          | Salz für das Rate-Limit. Ohne Wert erzeugt der Dienst täglich ein zufälliges |
+| Variable                                                                                  | Pflicht    | Bedeutung                                                                                         |
+| ----------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------- |
+| `DONATIONS_ENABLED`                                                                       | –          | `true` schaltet Spenden ein. Alles andere: Kill-Switch (siehe 3.)                                 |
+| `STRIPE_SECRET_KEY`                                                                       | bei `true` | Eingeschränkter Schlüssel `rk_…` (empfohlen, siehe 2.2) oder `sk_…`                               |
+| `STRIPE_PUBLISHABLE_KEY`                                                                  | bei `true` | `pk_…`, gleicher Modus (test/live) wie der Secret Key                                             |
+| `STRIPE_WEBHOOK_SECRET`                                                                   | mit Key    | Signing Secret des Webhook-Endpoints `whsec_…`                                                    |
+| `STRIPE_PAYMENT_METHOD_CONFIGURATION_ID`                                                  | bei `true` | Zahlungsprofil `pmc_…`                                                                            |
+| `DONATION_MONTHLY_ENABLED`                                                                | –          | `false` bietet nur Einzelspenden an (Standard `true`)                                             |
+| `STRIPE_DONATION_PRODUCT_ID`                                                              | monatlich  | Produkt `prod_…`, zu dem die Preise der Dauerspenden gehören                                      |
+| `STRIPE_PORTAL_CONFIGURATION_ID`                                                          | mit Key    | Kundenportal-Konfiguration `bpc_…`                                                                |
+| `DONATIONS_PUBLIC_URL`                                                                    | mit Key    | Öffentliche Adresse ohne Pfad (`https://api.democracy-app.de`), für den Rücksprung aus dem Portal |
+| `STRIPE_PORTAL_LOGIN_URL`                                                                 | –          | Login-Link des Kundenportals (siehe 2.6)                                                          |
+| `DONATION_MIN_CENTS`, `DONATION_MAX_CENTS`                                                | –          | Betragsgrenzen in Cent (Standard 500 und 100000)                                                  |
+| `DONATION_PRESETS_ONE_TIME`, `DONATION_PRESETS_MONTHLY`                                   | –          | Betragsvorschläge in Cent, kommagetrennt                                                          |
+| `DONATION_DEFAULT_INTERVAL`                                                               | –          | Vorauswahl in der App: `monthly` (Standard) oder `one_time`                                       |
+| `DONATION_FEE_*`                                                                          | –          | Gebührensätze für die freiwillige Gebührenübernahme                                               |
+| `DONATION_BANK_*`                                                                         | –          | Bankverbindung für Überweisungen (wird in der App angezeigt)                                      |
+| `DONATION_PRIVACY_URL`, `DONATION_NONPROFIT_PROOF_URL`, `DONATION_SIMPLIFIED_RECEIPT_URL` | –          | Rechtstexte                                                                                       |
+| `DONATION_MERCHANT_DISPLAY_NAME`, `DONATION_RECEIPT_ORGANIZATION`                         | –          | Name im Zahlungsfenster und im Verwendungszweck                                                   |
+| `DONATION_RATE_LIMIT_SALT`                                                                | –          | Salz für das Rate-Limit. Ohne Wert erzeugt der Dienst täglich ein zufälliges                      |
 
-**Fail fast:** Fehlt bei `DONATIONS_ENABLED=true` ein Pflichtwert oder ist irgendein Wert
+„mit Key“: Pflicht, sobald `STRIPE_SECRET_KEY` gesetzt ist, auch bei abgeschaltetem Dienst. Dann kann
+es Dauerspenden geben, und Verwalten, Kündigen, Quittungen und Kundenportal müssen weiter funktionieren.
+Ohne `STRIPE_SECRET_KEY` läuft der Dienst nur mit Kill-Switch.
+
+**Fail fast:** Fehlt ein Pflichtwert oder ist irgendein Wert
 ungültig (falsches Präfix, Test- und Live-Schlüssel gemischt, Beträge außerhalb der Grenzen),
 startet der Dienst nicht. Er schreibt jedes Problem einzeln ins Log und endet mit Exit-Code 1.
 Kubernetes lässt dann die alten Pods weiterlaufen.
@@ -269,7 +274,13 @@ holt das Abo bei jedem Aufruf dort und vergleicht den Hash. Passt er nicht, antw
 `404 not_found`, genau wie bei einer unbekannten Abo-Nummer.
 
 - Beim Anlegen schickt die App die zuletzt bekannte Abo-Nummer mit. Läuft diese Dauerspende noch, kommt
-  `409 subscription_exists`. Eine unbezahlte wird ersetzt, eine gekündigte endet, sobald die neue steht.
+  `409 subscription_exists`, ebenso wenn beim selben Customer eine andere mit demselben Schlüssel läuft.
+  Eine unbezahlte wird ersetzt, eine gekündigte endet, sobald die neue steht.
+- Ist die erste Zahlung einer unbezahlten Dauerspende schon unterwegs (Lastschrift `processing`), wird
+  sie weder ersetzt noch beendet: `409 payment_in_progress`. Sonst ginge die Zahlung an ein totes Abo.
+- `expectedChargedAmountCents` (der in der App angezeigte Gesamtbetrag) ist bei `POST /one-time`,
+  `POST /monthly` und `PATCH /monthly` Pflicht. Weicht der Betrag nach den aktuellen Gebührensätzen ab,
+  kommt `409 amount_changed`, bevor Stripe etwas anlegt.
 - Die Sperre gilt je Gerät. Wer auf zwei Geräten spendet, hat zwei Dauerspenden.
 - Ist der Schlüssel verloren (Gerätewechsel), bleibt der Login-Link des Kundenportals.
 - Ein bestehender Customer wird nie über die E-Mail-Adresse übernommen. Die Adresse ist unbestätigt, und

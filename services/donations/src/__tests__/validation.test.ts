@@ -30,6 +30,7 @@ const validBody = {
   paymentMethodId: 'pm_123abc',
   platform: 'ios',
   appVersion: '1.6.0',
+  expectedChargedAmountCents: 1041,
 };
 
 describe('validateAmountCents', () => {
@@ -85,8 +86,15 @@ describe('validateDonationRequest', () => {
       paymentMethodId: 'pm_123abc',
       platform: 'ios',
       appVersion: '1.6.0',
-      expectedChargedAmountCents: null,
+      expectedChargedAmountCents: 1041,
     });
+  });
+
+  it('verlangt den angezeigten Betrag', () => {
+    expectCode(
+      () => validateDonationRequest({ ...validBody, expectedChargedAmountCents: undefined }, config),
+      'invalid_request',
+    );
   });
 
   it('erlaubt einmalige Spenden ohne E-Mail und ohne Gebührenübernahme', () => {

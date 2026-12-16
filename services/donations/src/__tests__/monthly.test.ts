@@ -15,11 +15,14 @@ afterEach(async () => {
 
 const ownMetadata = { source: 'democracy-app', interval: 'monthly', key_hash: newDonor.keyHash };
 
-const fakeStripe = (current: Record<string, unknown> = {}) => ({
+const fakeStripe = (current: Record<string, unknown> = {}, siblings: Record<string, unknown>[] = []) => ({
   customers: {
     list: vi.fn(),
     create: vi.fn(async () => ({ id: 'cus_new' })),
     update: vi.fn(async (id: string) => ({ id })),
+  },
+  invoicePayments: {
+    list: vi.fn(async (_params: Record<string, unknown>) => ({ data: [] as unknown[] })),
   },
   subscriptions: {
     retrieve: vi.fn(async (id: string) => ({
@@ -32,6 +35,7 @@ const fakeStripe = (current: Record<string, unknown> = {}) => ({
       ...current,
     })),
     cancel: vi.fn(async (id: string) => ({ id, status: 'canceled' })),
+    list: vi.fn(async (_params: Record<string, unknown>) => ({ data: siblings })),
     create: vi.fn(async (_params: Record<string, unknown>, _options: unknown) => ({
       id: 'sub_new',
       status: 'incomplete',
@@ -48,6 +52,7 @@ const body = {
   paymentMethodId: 'pm_123',
   platform: 'android',
   appVersion: '1.6.0',
+  expectedChargedAmountCents: 539,
 };
 
 const start = async (stripe: ReturnType<typeof fakeStripe>) => {
@@ -153,6 +158,33 @@ describe('POST /donations/v1/monthly', () => {
       expect(stripe.customers.update).not.toHaveBeenCalled();
     },
   );
+
+  it('ersetzt eine unbezahlte Dauerspende nicht, solange ihre erste Zahlung läuft', async () => {
+    const stripe = fakeStripe({ status: 'incomplete', latest_invoice: 'in_old' });
+    stripe.invoicePayments.list.mockResolvedValueOnce({
+      data: [{ payment: { payment_intent: { status: 'processing' } } }],
+    });
+    await expectError(await (await start(stripe))(body, knownDonor.headers), 409, 'payment_in_progress');
+    expect(stripe.invoicePayments.list).toHaveBeenCalledWith(expect.objectContaining({ invoice: 'in_old' }));
+    expect(stripe.subscriptions.cancel).not.toHaveBeenCalled();
+    expect(stripe.subscriptions.create).not.toHaveBeenCalled();
+  });
+
+  it('sperrt eine zweite, wenn mit demselben Schlüssel schon eine andere läuft (veraltete Abo-Nummer)', async () => {
+    const stripe = fakeStripe({ status: 'canceled' }, [
+      { id: 'sub_old', status: 'canceled', metadata: ownMetadata, cancel_at_period_end: false, cancel_at: null },
+      { id: 'sub_newer', status: 'active', metadata: ownMetadata, cancel_at_period_end: false, cancel_at: null },
+    ]);
+    await expectError(await (await start(stripe))(body, knownDonor.headers), 409, 'subscription_exists');
+    expect(stripe.subscriptions.list).toHaveBeenCalledWith(expect.objectContaining({ customer: 'cus_old' }));
+    expect(stripe.subscriptions.create).not.toHaveBeenCalled();
+  });
+
+  it('meldet einen Fehler, wenn die gekündigte alte nicht sofort beendet werden kann', async () => {
+    const stripe = fakeStripe({ cancel_at_period_end: true });
+    stripe.subscriptions.cancel.mockRejectedValueOnce({ type: 'StripeConnectionError' });
+    await expectError(await (await start(stripe))(body, knownDonor.headers), 502, 'stripe_error');
+  });
 
   it('ersetzt eine unbezahlte Dauerspende und behält den Customer, mit neuer E-Mail-Adresse', async () => {
     const stripe = fakeStripe({ status: 'incomplete' });

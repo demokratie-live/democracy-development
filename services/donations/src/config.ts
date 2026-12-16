@@ -37,6 +37,11 @@ export interface DonationConfig {
     /** Login link of the customer portal, for donors without their original device. */
     portalLoginUrl: string | null;
   };
+  /**
+   * Public base URL of this service (`https://<api host>`), for links Stripe sends donors back to.
+   * Configured rather than taken from request headers, which a client could influence.
+   */
+  publicUrl: string | null;
   merchantDisplayName: string;
   merchantCountryCode: 'DE';
   defaultInterval: DonationInterval;
@@ -73,7 +78,7 @@ const parseBoolean = (env: Env, key: string, fallback: boolean, problems: string
 const parseInteger = (env: Env, key: string, fallback: number, problems: string[]): number => {
   const raw = nonEmpty(env[key]);
   if (raw === null) return fallback;
-  if (!/^\d+$/.test(raw)) {
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw))) {
     problems.push(`${key} muss eine ganze Zahl sein`);
     return fallback;
   }
@@ -134,6 +139,7 @@ export const loadDonationConfig = (env: Env = process.env): DonationConfig => {
       portalConfigurationId: nonEmpty(env.STRIPE_PORTAL_CONFIGURATION_ID),
       portalLoginUrl: nonEmpty(env.STRIPE_PORTAL_LOGIN_URL),
     },
+    publicUrl: nonEmpty(env.DONATIONS_PUBLIC_URL)?.replace(/\/+$/, '') ?? null,
     merchantDisplayName: nonEmpty(env.DONATION_MERCHANT_DISPLAY_NAME) ?? 'DEMOCRACY Deutschland e.V.',
     merchantCountryCode: 'DE',
     defaultInterval: defaultInterval === 'monthly' ? 'monthly' : 'one_time',
@@ -181,11 +187,29 @@ export const loadDonationConfig = (env: Env = process.env): DonationConfig => {
       problems.push(`Betragsvorschläge (${interval}) außerhalb von Mindest-/Höchstbetrag: ${outOfRange.join(', ')}`);
     }
   }
-  if (config.fees.cardPct + config.fees.billingPct >= 100) {
+  // Gerechnet wird in Basispunkten: 99,996 % sind dort schon 100 %.
+  if (Math.round(config.fees.cardPct * 100) + Math.round(config.fees.billingPct * 100) >= 10_000) {
     problems.push('Gebührensätze ergeben 100 % oder mehr');
   }
 
-  // Stripe values are only required while donations are enabled.
+  // With a secret key, monthly donations may exist (also while the kill switch is on): managing,
+  // cancelling, receipts and the portal must keep working, independent of the two flags.
+  if (config.stripe.secretKey) {
+    const requiredForManaging: [string, string | null][] = [
+      ['STRIPE_WEBHOOK_SECRET', config.stripe.webhookSecret],
+      // Without an own configuration Stripe uses the account default, which is shared with DonorBox.
+      ['STRIPE_PORTAL_CONFIGURATION_ID', config.stripe.portalConfigurationId],
+      ['DONATIONS_PUBLIC_URL', config.publicUrl],
+    ];
+    for (const [key, value] of requiredForManaging) {
+      if (!value) problems.push(`${key} fehlt, obwohl STRIPE_SECRET_KEY gesetzt ist`);
+    }
+  }
+  if (config.publicUrl && !/^(https:\/\/[^/\s]+|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/.test(config.publicUrl)) {
+    problems.push('DONATIONS_PUBLIC_URL muss https://<host> sein (http nur für localhost)');
+  }
+
+  // Stripe values for new donations are only required while donations are enabled.
   if (enabled) {
     const required: [string, string | null][] = [
       ['STRIPE_SECRET_KEY', config.stripe.secretKey],
@@ -199,8 +223,6 @@ export const loadDonationConfig = (env: Env = process.env): DonationConfig => {
     if (monthlyEnabled) {
       const requiredMonthly: [string, string | null][] = [
         ['STRIPE_DONATION_PRODUCT_ID', config.stripe.donationProductId],
-        // Without an own configuration Stripe uses the account default, which is shared with DonorBox.
-        ['STRIPE_PORTAL_CONFIGURATION_ID', config.stripe.portalConfigurationId],
       ];
       for (const [key, value] of requiredMonthly) {
         if (!value) problems.push(`${key} fehlt für Dauerspenden (oder DONATION_MONTHLY_ENABLED=false setzen)`);
