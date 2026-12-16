@@ -14,8 +14,17 @@ import { validateAmountUpdate, validateIdempotencyKey } from '../validation';
  * with the donor key. Deliberately not behind the kill switch: donors must always be able to cancel.
  */
 
-/** Return from the customer portal into the app; the in-app browser intercepts this URL. */
-const PORTAL_RETURN_URL = 'democracy://donate/manage';
+/**
+ * Return from the customer portal into the app. The portal's back link does nothing for app schemes
+ * like `democracy://` (checked 2026-12-16 on iOS), so it points to `GET /monthly/portal-return`,
+ * which redirects to the app. The in-app browser intercepts that redirect and closes.
+ */
+export const PORTAL_RETURN_PATH = '/monthly/portal-return';
+const APP_RETURN_URL = 'democracy://donate/manage';
+
+/** `GET /monthly/portal-return`: no credentials, nothing to look up, only the redirect. */
+export const portalReturnRoute = async (_request: FastifyRequest, reply: FastifyReply) =>
+  reply.header('Cache-Control', 'no-store').redirect(APP_RETURN_URL, 302);
 
 type PublicStatus = 'incomplete' | 'active' | 'past_due' | 'canceled' | 'incomplete_expired';
 const STATUS: Record<Stripe.Subscription.Status, PublicStatus> = {
@@ -67,7 +76,14 @@ const paymentMethodLabel = (method: Stripe.PaymentMethod): string => {
   }
 };
 
-export const createManageRoutes = ({ config, stripe }: { config: DonationConfig; stripe: Stripe }) => {
+interface ManageDeps {
+  config: DonationConfig;
+  stripe: Stripe;
+  /** Public path of `portalReturnRoute`, including the prefix. */
+  portalReturnPath: string;
+}
+
+export const createManageRoutes = ({ config, stripe, portalReturnPath }: ManageDeps) => {
   const lastPaymentError = async (subscription: Stripe.Subscription) => {
     const invoice = subscription.latest_invoice as Stripe.Invoice | null;
     if (!PAYMENT_TROUBLE.has(subscription.status) || !invoice?.id || invoice.status !== 'open') return null;
@@ -180,11 +196,12 @@ export const createManageRoutes = ({ config, stripe }: { config: DonationConfig;
       return toStatus(subscription);
     }),
 
-    portalSession: handle('portal', async (subscription) => {
+    portalSession: handle('portal', async (subscription, request) => {
       const session = await stripe.billingPortal.sessions.create({
         customer: idOf(subscription.customer) as string,
         configuration: config.stripe.portalConfigurationId ?? undefined,
-        return_url: PORTAL_RETURN_URL,
+        // Behind the ingress (trusted as the only proxy) this is the public https address.
+        return_url: `${request.protocol}://${request.host}${portalReturnPath}`,
         locale: 'de',
       });
       return { url: session.url };

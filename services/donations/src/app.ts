@@ -7,7 +7,7 @@ import type { WebhookEventStore } from './eventStore';
 import { donationLog } from './log';
 import { hashClientKey, MANAGE_RATE_LIMIT, normalizeClientIp, PAYMENT_RATE_LIMIT } from './rateLimit';
 import { configRoute } from './routes/config';
-import { createManageRoutes } from './routes/manage';
+import { createManageRoutes, PORTAL_RETURN_PATH, portalReturnRoute } from './routes/manage';
 import { monthlyRoute } from './routes/monthly';
 import { oneTimeRoute } from './routes/oneTime';
 import { createWebhookHandler, type WebhookHandlers } from './webhook';
@@ -117,7 +117,9 @@ export const buildApp = async (deps: AppDeps): Promise<DonationsApp> => {
       );
 
       // Managing needs the donor key and is not behind the kill switch: cancelling must always work.
-      const manage = stripe ? createManageRoutes({ config, stripe }) : null;
+      const manage = stripe
+        ? createManageRoutes({ config, stripe, portalReturnPath: `${PREFIX}${PORTAL_RETURN_PATH}` })
+        : null;
       const managing = {
         config: { rateLimit: { max: MANAGE_RATE_LIMIT.limit, timeWindow: MANAGE_RATE_LIMIT.windowMs } },
       };
@@ -125,6 +127,7 @@ export const buildApp = async (deps: AppDeps): Promise<DonationsApp> => {
       scope.patch('/monthly', managing, manage?.update ?? unavailable);
       scope.delete('/monthly', managing, manage?.cancel ?? unavailable);
       scope.post('/monthly/portal-session', managing, manage?.portalSession ?? unavailable);
+      scope.get(PORTAL_RETURN_PATH, managing, portalReturnRoute);
     },
     { prefix: PREFIX },
   );

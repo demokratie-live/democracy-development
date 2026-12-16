@@ -242,16 +242,17 @@ Die Testzahlungen bleiben im Stripe-Testmodus sichtbar (E-Mail `e2e-spende@examp
 Basis `/donations/v1`, JSON, Beträge in ganzen Cent (EUR). Fehler haben die Form
 `{ "error": { "code", "message" } }`, die Meldung ist deutsch und darf in der App stehen.
 
-| Endpunkt                       | Zweck                                                      | Header              |
-| ------------------------------ | ---------------------------------------------------------- | ------------------- |
-| `GET /config`                  | Öffentliche Konfiguration für die App                      | –                   |
-| `POST /one-time`               | Einzelspende: PaymentIntent anlegen                        | Idempotency-Key     |
-| `POST /monthly`                | Dauerspende: Customer und Subscription anlegen             | DonorKey, Idem.-Key |
-| `GET /monthly`                 | Stand der Dauerspende                                      | DonorKey            |
-| `PATCH /monthly`               | Betrag ab der nächsten Abbuchung ändern                    | DonorKey, Idem.-Key |
-| `DELETE /monthly`              | Kündigen: zum Ende des bezahlten Monats, unbezahlte sofort | DonorKey            |
-| `POST /monthly/portal-session` | Link ins Stripe-Kundenportal                               | DonorKey            |
-| `POST /stripe-webhook`         | Nur für Stripe                                             | Stripe-Signature    |
+| Endpunkt                       | Zweck                                                                                                                              | Header              |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| `GET /config`                  | Öffentliche Konfiguration für die App                                                                                              | –                   |
+| `POST /one-time`               | Einzelspende: PaymentIntent anlegen                                                                                                | Idempotency-Key     |
+| `POST /monthly`                | Dauerspende: Customer und Subscription anlegen                                                                                     | DonorKey, Idem.-Key |
+| `GET /monthly`                 | Stand der Dauerspende                                                                                                              | DonorKey            |
+| `PATCH /monthly`               | Betrag ab der nächsten Abbuchung ändern                                                                                            | DonorKey, Idem.-Key |
+| `DELETE /monthly`              | Kündigen: zum Ende des bezahlten Monats, unbezahlte sofort                                                                         | DonorKey            |
+| `POST /monthly/portal-session` | Link ins Stripe-Kundenportal                                                                                                       | DonorKey            |
+| `GET /monthly/portal-return`   | Rücksprung aus dem Portal: Weiterleitung auf `democracy://donate/manage` (der „Zurück“-Link des Portals folgt keinen App-Schemata) | –                   |
+| `POST /stripe-webhook`         | Nur für Stripe                                                                                                                     | Stripe-Signature    |
 
 ### Dauerspenden ohne Datenbank
 

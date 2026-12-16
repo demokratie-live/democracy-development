@@ -238,16 +238,36 @@ describe('DELETE /donations/v1/monthly', () => {
 });
 
 describe('POST /donations/v1/monthly/portal-session', () => {
-  it('öffnet das Kundenportal des eigenen Customers mit Rücksprung in die App', async () => {
+  it('öffnet das Kundenportal des eigenen Customers mit Rücksprung über den Dienst', async () => {
     const stripe = fakeStripe();
-    const response = await (await start(stripe))('POST', '/monthly/portal-session');
+    const response = await (
+      await start(stripe)
+    )('POST', '/monthly/portal-session', undefined, {
+      ...donor.headers,
+      // So setzt es der Ingress, dem der Dienst als einzigem Proxy vertraut
+      'x-forwarded-proto': 'https',
+      'x-forwarded-host': 'internal.api.democracy-app.de',
+    });
     expect(response.status).toBe(200);
     expect(await readJson(response)).toEqual({ url: 'https://billing.stripe.com/p/session/test_1' });
     expect(stripe.billingPortal.sessions.create).toHaveBeenCalledWith({
       customer: 'cus_1',
       configuration: 'bpc_test',
-      return_url: 'democracy://donate/manage',
+      return_url: 'https://internal.api.democracy-app.de/donations/v1/monthly/portal-return',
       locale: 'de',
     });
+  });
+});
+
+describe('GET /donations/v1/monthly/portal-return', () => {
+  it('leitet ohne Zugangsdaten in die App weiter, auch bei abgeschaltetem Dienst', async () => {
+    const server = await startServer(
+      buildDeps({ stripe: fakeStripe() as unknown as Stripe }, { ...testEnv, DONATIONS_ENABLED: 'false' }),
+    );
+    close = server.close;
+    const response = await fetch(`${server.url}/monthly/portal-return`, { redirect: 'manual' });
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe('democracy://donate/manage');
+    expect(response.headers.get('cache-control')).toBe('no-store');
   });
 });
