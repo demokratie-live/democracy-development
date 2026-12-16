@@ -12,7 +12,8 @@
     "lint:ts": "tsc --noEmit",
     "lint:exports": "ts-unused-exports ./tsconfig.json --excludePathsFromReport=generated --excludePathsFromReport=resolvers --excludePathsFromReport=/schemas",
     "build": "tsc",
-    "start": "node ./build/index.js"
+    "start": "node ./build/index.js",
+    "test": "vitest"
   },
   "dependencies": {
     "@democracy-deutschland/bundestagio-common": "workspace:*",
@@ -23,6 +24,7 @@
     "dotenv": "^16.4.5",
     "ts-node-dev": "^1.1.8",
     "ts-unused-exports": "^8.0.5",
-    "typescript": "^5.4.5"
+    "typescript": "^5.4.5",
+    "vitest": "^3.0.8"
   }
 }

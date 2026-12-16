@@ -2,6 +2,8 @@ import { PlenaryMinuteModel, mongoConnect } from '@democracy-deutschland/bundest
 
 import { getConfig } from './config';
 import { fetchPlenarprotokolle } from './dip';
+import { fetchFinalXmlUrls } from './opendata';
+import { toUpdate } from './update';
 import { DipPlenarprotokoll, PlenaryMinutesItem } from './types';
 
 const periods = [19, 20, 21];
@@ -28,24 +30,34 @@ const toItems = (doc: DipPlenarprotokoll, period: number): PlenaryMinutesItem[] 
   ];
 };
 
+const fetchFinalXmlUrlsSafe = async (period: number) => {
+  try {
+    return await fetchFinalXmlUrls(period);
+  } catch (error) {
+    // keep the URLs already stored, new minutes get the DIP URL for now
+    console.error(`open data list for period ${period} failed:`, error instanceof Error ? error.message : error);
+    return new Map<number, string>();
+  }
+};
+
 const importPeriod = async (apiKey: string, period: number) => {
   console.log('start import for period', period);
   const documents = await fetchPlenarprotokolle(apiKey, period);
   const data = documents.flatMap((doc) => toItems(doc, period));
+  const finalXmlUrls = await fetchFinalXmlUrlsSafe(period);
   if (data.length > 0) {
     await PlenaryMinuteModel.collection.bulkWrite(
       data.map((item) => ({
         updateOne: {
           filter: { meeting: item.meeting, period: item.period },
-          update: {
-            $set: item,
-          },
+          update: toUpdate(item, finalXmlUrls.get(item.meeting)),
           upsert: true,
         },
       })),
     );
   }
-  console.log(`found for period ${period}: ${documents.length}, imported: ${data.length}`);
+  const final = data.filter((item) => finalXmlUrls.has(item.meeting)).length;
+  console.log(`found for period ${period}: ${documents.length}, imported: ${data.length}, final xml from open data: ${final}`);
 };
 
 const main = async () => {
