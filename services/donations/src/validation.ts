@@ -5,15 +5,18 @@ import { DonationError } from './errors';
 
 export type Platform = 'ios' | 'android';
 
-export interface DonationRequest {
+export interface AmountRequest {
   amountCents: number;
   coverFees: boolean;
+  /** Amount the app displayed (including fees); a mismatch leads to 409 amount_changed. */
+  expectedChargedAmountCents: number | null;
+}
+
+export interface DonationRequest extends AmountRequest {
   email: string | null;
   paymentMethodId: string;
   platform: Platform;
   appVersion: string | null;
-  /** Amount the app displayed (including fees); a mismatch leads to 409 amount_changed. */
-  expectedChargedAmountCents: number | null;
 }
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -67,22 +70,39 @@ const validateExpectedAmount = (value: unknown): number | null => {
   return value;
 };
 
-/** Validates the body of `POST /one-time`. */
-export const validateDonationRequest = (body: unknown, config: DonationConfig): DonationRequest => {
+const asObject = (body: unknown): Record<string, unknown> => {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     throw new DonationError('invalid_request');
   }
-  const input = body as Record<string, unknown>;
+  return body as Record<string, unknown>;
+};
+
+const validateAmounts = (input: Record<string, unknown>, config: DonationConfig): AmountRequest => {
   if (input.coverFees !== undefined && typeof input.coverFees !== 'boolean') {
     throw new DonationError('invalid_request');
   }
   return {
     amountCents: validateAmountCents(input.amountCents, config),
     coverFees: input.coverFees === true,
+    expectedChargedAmountCents: validateExpectedAmount(input.expectedChargedAmountCents),
+  };
+};
+
+/** Validates the body of `POST /one-time` and `POST /monthly`. */
+export const validateDonationRequest = (body: unknown, config: DonationConfig): DonationRequest => {
+  const input = asObject(body);
+  return {
+    ...validateAmounts(input, config),
     email: normalizeEmail(input.email),
     paymentMethodId: validatePaymentMethodId(input.paymentMethodId),
     platform: validatePlatform(input.platform),
     appVersion: normalizeAppVersion(input.appVersion),
-    expectedChargedAmountCents: validateExpectedAmount(input.expectedChargedAmountCents),
   };
+};
+
+/** Validates the body of `PATCH /monthly`. `coverFees` is required: leaving it out must not lower the amount. */
+export const validateAmountUpdate = (body: unknown, config: DonationConfig): AmountRequest => {
+  const input = asObject(body);
+  if (typeof input.coverFees !== 'boolean') throw new DonationError('invalid_request');
+  return validateAmounts(input, config);
 };

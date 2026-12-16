@@ -122,6 +122,26 @@ describe('POST /donations/v1/stripe-webhook', () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
+  it('erkennt Rechnungen eigener Dauerspenden an den Abo-Metadaten, fremde ignoriert es', async () => {
+    const handler = vi.fn(async () => undefined);
+    const { post } = await setup({ 'invoice.paid': handler });
+    const invoice = (id: string, source: string) => ({
+      id,
+      object: 'invoice',
+      metadata: {},
+      parent: { subscription_details: { metadata: { source } } },
+    });
+
+    expect(await readJson(await post(event('evt_own', 'invoice.paid', invoice('in_1', 'democracy-app'))))).toEqual({
+      received: true,
+    });
+    expect(await readJson(await post(event('evt_other', 'invoice.paid', invoice('in_2', 'donorbox'))))).toEqual({
+      received: true,
+      ignored: true,
+    });
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
   it('ignoriert fremde Objekte, z. B. DonorBox-Zahlungen im selben Stripe-Konto', async () => {
     const handler = vi.fn(async () => undefined);
     const { post, eventStore } = await setup({ 'payment_intent.succeeded': handler });

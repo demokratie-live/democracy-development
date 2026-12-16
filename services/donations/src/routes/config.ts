@@ -3,8 +3,7 @@ import type { DonationConfig } from '../config';
 
 /**
  * `GET /donations/v1/config`. Contains public values only, never the secret key or the webhook
- * secret. `portalLoginUrl` stays in the response for the app and is `null` as long as there is no
- * customer portal.
+ * secret. `portalLoginUrl` is `null` until the login link of the customer portal is configured.
  */
 const publicDonationConfig = (config: DonationConfig) => ({
   enabled: config.enabled,
@@ -17,7 +16,7 @@ const publicDonationConfig = (config: DonationConfig) => ({
   maxAmountCents: config.maxAmountCents,
   presets: config.presets,
   fees: config.fees,
-  portalLoginUrl: null,
+  portalLoginUrl: config.stripe.portalLoginUrl,
   bankTransfer: config.bankTransfer,
   legal: config.legal,
 });

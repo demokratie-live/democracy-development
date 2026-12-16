@@ -5,8 +5,10 @@ import type { DonationConfig } from './config';
 import { DonationError } from './errors';
 import type { WebhookEventStore } from './eventStore';
 import { donationLog } from './log';
-import { hashClientKey, normalizeClientIp, PAYMENT_RATE_LIMIT } from './rateLimit';
+import { hashClientKey, MANAGE_RATE_LIMIT, normalizeClientIp, PAYMENT_RATE_LIMIT } from './rateLimit';
 import { configRoute } from './routes/config';
+import { createManageRoutes } from './routes/manage';
+import { monthlyRoute } from './routes/monthly';
 import { oneTimeRoute } from './routes/oneTime';
 import { createWebhookHandler, type WebhookHandlers } from './webhook';
 
@@ -94,22 +96,35 @@ export const buildApp = async (deps: AppDeps): Promise<DonationsApp> => {
 
       scope.get('/config', configRoute(config));
 
-      // Payment endpoint: rate limit first (onRequest), then the kill switch.
+      // Payment endpoints: rate limit first (onRequest), then the kill switch.
       // When donations are enabled there is always a Stripe client (checked at start).
-      const requireEnabled = async () => {
-        if (!config.enabled) throw new DonationError('donations_disabled');
+      const requireEnabled = (enabled: boolean) => async () => {
+        if (!enabled) throw new DonationError('donations_disabled');
       };
       const unavailable = async () => {
         throw new DonationError('donations_disabled');
       };
+      const payment = { rateLimit: { max: limits.limit, timeWindow: limits.windowMs } };
       scope.post(
         '/one-time',
-        {
-          config: { rateLimit: { max: limits.limit, timeWindow: limits.windowMs } },
-          preHandler: requireEnabled,
-        },
+        { config: payment, preHandler: requireEnabled(config.enabled) },
         stripe ? oneTimeRoute({ config, stripe }) : unavailable,
       );
+      scope.post(
+        '/monthly',
+        { config: payment, preHandler: requireEnabled(config.enabled && config.monthlyEnabled) },
+        stripe ? monthlyRoute({ config, stripe }) : unavailable,
+      );
+
+      // Managing needs the donor key and is not behind the kill switch: cancelling must always work.
+      const manage = stripe ? createManageRoutes({ config, stripe }) : null;
+      const managing = {
+        config: { rateLimit: { max: MANAGE_RATE_LIMIT.limit, timeWindow: MANAGE_RATE_LIMIT.windowMs } },
+      };
+      scope.get('/monthly', managing, manage?.get ?? unavailable);
+      scope.patch('/monthly', managing, manage?.update ?? unavailable);
+      scope.delete('/monthly', managing, manage?.cancel ?? unavailable);
+      scope.post('/monthly/portal-session', managing, manage?.portalSession ?? unavailable);
     },
     { prefix: PREFIX },
   );

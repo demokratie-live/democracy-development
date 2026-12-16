@@ -59,3 +59,6 @@ export const normalizeClientIp = (ip: string | undefined): string => {
  * remains Stripe Radar.
  */
 export const PAYMENT_RATE_LIMIT = { windowMs: 10 * 60 * 1000, limit: 30 };
+
+/** Managing a monthly donation: generous for normal use, but no endless loop against the Stripe API. */
+export const MANAGE_RATE_LIMIT = { windowMs: 10 * 60 * 1000, limit: 60 };

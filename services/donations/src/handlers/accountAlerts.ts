@@ -18,8 +18,8 @@ const metadataSource = (value: unknown): string | undefined =>
 
 export const createAccountAlertHandlers = ({ stripe }: { stripe: Stripe }): WebhookHandlers => {
   /**
-   * One-time donations carry `source` on the PaymentIntent (and the resulting charge), customers
-   * created by the app carry it too. Charges are never fetched: the restricted key has no charge access.
+   * One-time donations carry `source` on the PaymentIntent (and the resulting charge). Monthly ones get
+   * it only after the payment, so the customer decides: those created by the app carry it too.
    */
   const originOf = async (
     tagged: { metadata?: Record<string, string> | null } | null,

@@ -75,17 +75,34 @@ describe('Spendendienst', () => {
     expect((await readJson(huge)).error.code).toBe('invalid_request');
   });
 
-  it('beantwortet unbekannte Pfade und Dauerspenden-Routen mit 404', async () => {
+  it('lehnt bei abgeschalteten Dauerspenden nur das Anlegen ab, Einzelspenden und Verwalten bleiben', async () => {
+    const server = await startServer(buildDeps({}, { ...testEnv, DONATION_MONTHLY_ENABLED: 'false' }));
+    close = server.close;
+
+    expect((await postJson(`${server.url}/monthly`, '{}')).status).toBe(503);
+    expect((await postJson(`${server.url}/one-time`, '{}')).status).toBe(400);
+    // 401: reachable, only the donor key is missing.
+    expect((await fetch(`${server.url}/monthly`, { method: 'DELETE' })).status).toBe(401);
+  });
+
+  it('begrenzt auch Verwaltungsaufrufe', async () => {
+    const server = await startServer(buildDeps());
+    close = server.close;
+
+    const statuses: number[] = [];
+    for (let i = 0; i < 61; i += 1) statuses.push((await fetch(`${server.url}/monthly`)).status);
+    expect(statuses.slice(0, 60).every((status) => status === 401)).toBe(true);
+    expect(statuses[60]).toBe(429);
+  });
+
+  it('beantwortet unbekannte Pfade mit 404', async () => {
     const server = await startServer(buildDeps());
     close = server.close;
 
     for (const [method, path] of [
       ['GET', '/gibt-es-nicht'],
-      ['POST', '/monthly'],
-      ['GET', '/monthly'],
-      ['PATCH', '/monthly'],
-      ['DELETE', '/monthly'],
-      ['POST', '/monthly/portal-session'],
+      ['PUT', '/monthly'],
+      ['GET', '/monthly/portal-session'],
     ]) {
       const response = await fetch(`${server.url}${path}`, { method });
       expect(response.status, `${method} ${path}`).toBe(404);

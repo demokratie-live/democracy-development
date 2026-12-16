@@ -24,11 +24,17 @@ export type WebhookHandlers = Partial<Record<Stripe.Event['type'], WebhookHandle
  */
 const ACCOUNT_LEVEL_EVENTS = new Set<string>(['charge.refunded', 'charge.dispute.created', 'mandate.updated']);
 
-type MaybeTagged = { metadata?: Record<string, string> | null };
+type MaybeTagged = {
+  metadata?: Record<string, string> | null;
+  /** Invoices carry a snapshot of the subscription metadata here. */
+  parent?: { subscription_details?: { metadata?: Record<string, string> | null } | null } | null;
+};
 
 const isDonationAppEvent = (event: Stripe.Event): boolean => {
   if (ACCOUNT_LEVEL_EVENTS.has(event.type)) return true;
-  return (event.data.object as MaybeTagged).metadata?.source === DONATION_SOURCE;
+  const object = event.data.object as MaybeTagged;
+  const metadata = event.type.startsWith('invoice.') ? object.parent?.subscription_details?.metadata : object.metadata;
+  return metadata?.source === DONATION_SOURCE;
 };
 
 interface WebhookDeps {
@@ -88,7 +94,7 @@ export const createWebhookHandler =
     try {
       await handler(event);
     } catch (error) {
-      await eventStore.release(event.id, claim.token).catch(() => undefined);
+      await eventStore.release(event.id, claim.claimId).catch(() => undefined);
       donationLog.error('Webhook-Verarbeitung fehlgeschlagen', {
         ...meta,
         code: (error as { code?: string })?.code ?? 'handler_error',
@@ -96,7 +102,7 @@ export const createWebhookHandler =
       return sendError(reply, new DonationError('internal_error'));
     }
 
-    await eventStore.complete(event.id, claim.token).catch((error: unknown) => {
+    await eventStore.complete(event.id, claim.claimId).catch((error: unknown) => {
       donationLog.error('Webhook verarbeitet, aber nicht als erledigt markiert', {
         ...meta,
         code: (error as { code?: string })?.code ?? 'complete_error',

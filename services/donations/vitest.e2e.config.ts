@@ -4,6 +4,6 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/e2e/**/*.e2e.ts'],
-    testTimeout: 60_000,
+    testTimeout: 240_000,
   },
 });

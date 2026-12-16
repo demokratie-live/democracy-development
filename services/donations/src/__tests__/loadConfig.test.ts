@@ -7,6 +7,8 @@ const stripeTestEnv = {
   STRIPE_PUBLISHABLE_KEY: 'pk_test_abc',
   STRIPE_WEBHOOK_SECRET: 'whsec_abc',
   STRIPE_PAYMENT_METHOD_CONFIGURATION_ID: 'pmc_abc',
+  STRIPE_DONATION_PRODUCT_ID: 'prod_abc',
+  STRIPE_PORTAL_CONFIGURATION_ID: 'bpc_abc',
 };
 
 const problemsOf = (env: Record<string, string>) => {
@@ -23,17 +25,17 @@ describe('loadDonationConfig', () => {
   it('ist ohne Umgebungsvariablen deaktiviert und nutzt die Standardwerte', () => {
     const config = loadDonationConfig({});
     expect(config.enabled).toBe(false);
-    expect(config.monthlyEnabled).toBe(false);
+    expect(config.monthlyEnabled).toBe(true);
     expect(config.minAmountCents).toBe(500);
     expect(config.maxAmountCents).toBe(100000);
-    expect(config.defaultInterval).toBe('one_time');
+    expect(config.defaultInterval).toBe('monthly');
     expect(config.presets.monthly).toEqual([500, 1000, 1500, 2500]);
     expect(config.stripe.paymentMethodConfigurationId).toBeNull();
     expect(config.fees).toEqual({ cardPct: 1.5, cardFixedCents: 25, sepaFixedCents: 35, billingPct: 0.7 });
     expect(config.bankTransfer.iban).toBe('DE83 2605 0001 0056 1290 91');
   });
 
-  it('lädt eine vollständige Testmodus-Konfiguration ohne SMTP, Mongo, Product oder Portal', () => {
+  it('lädt eine vollständige Testmodus-Konfiguration ohne SMTP und Mongo', () => {
     const config = loadDonationConfig({
       ...stripeTestEnv,
       DONATION_PRESETS_ONE_TIME: '500, 2000',
@@ -49,7 +51,19 @@ describe('loadDonationConfig', () => {
       'STRIPE_PUBLISHABLE_KEY fehlt, obwohl DONATIONS_ENABLED=true',
       'STRIPE_WEBHOOK_SECRET fehlt, obwohl DONATIONS_ENABLED=true',
       'STRIPE_PAYMENT_METHOD_CONFIGURATION_ID fehlt, obwohl DONATIONS_ENABLED=true',
+      'STRIPE_DONATION_PRODUCT_ID fehlt für Dauerspenden (oder DONATION_MONTHLY_ENABLED=false setzen)',
+      'STRIPE_PORTAL_CONFIGURATION_ID fehlt für Dauerspenden (oder DONATION_MONTHLY_ENABLED=false setzen)',
     ]);
+  });
+
+  it('braucht ohne Dauerspenden weder Produkt noch Portal-Konfiguration', () => {
+    const config = loadDonationConfig({
+      ...stripeTestEnv,
+      STRIPE_DONATION_PRODUCT_ID: '',
+      STRIPE_PORTAL_CONFIGURATION_ID: '',
+      DONATION_MONTHLY_ENABLED: 'false',
+    });
+    expect(config).toMatchObject({ enabled: true, monthlyEnabled: false, defaultInterval: 'one_time' });
   });
 
   it('erkennt gemischte Test-/Live-Schlüssel', () => {
@@ -64,8 +78,10 @@ describe('loadDonationConfig', () => {
     ]);
   });
 
-  it('lehnt Dauerspenden als Standard-Intervall ab, solange es sie nicht gibt', () => {
-    expect(problemsOf({ DONATION_DEFAULT_INTERVAL: 'monthly' }).join(' ')).toContain('Dauerspenden');
+  it('lehnt „monatlich“ als Vorauswahl ab, wenn Dauerspenden abgeschaltet sind', () => {
+    expect(problemsOf({ DONATION_DEFAULT_INTERVAL: 'monthly', DONATION_MONTHLY_ENABLED: 'false' })).toEqual([
+      expect.stringContaining('DONATION_MONTHLY_ENABLED=false'),
+    ]);
   });
 
   it.each([
@@ -77,6 +93,10 @@ describe('loadDonationConfig', () => {
     [{ DONATION_MIN_CENTS: '5,00' }, 'ganze Zahl'],
     [{ DONATION_FEE_CARD_PCT: '1,5' }, 'DONATION_FEE_CARD_PCT'],
     [{ DONATIONS_ENABLED: 'yes' }, 'DONATIONS_ENABLED'],
+    [{ DONATION_MONTHLY_ENABLED: 'nein' }, 'DONATION_MONTHLY_ENABLED'],
+    [{ STRIPE_DONATION_PRODUCT_ID: 'price_1' }, 'prod_'],
+    [{ STRIPE_PORTAL_CONFIGURATION_ID: 'pc_1' }, 'bpc_'],
+    [{ STRIPE_PORTAL_LOGIN_URL: 'billing.stripe.com/p/login' }, 'https://'],
   ])('meldet ungültige Werte (%o)', (env, fragment) => {
     expect(problemsOf(env as Record<string, string>).join(' ')).toContain(fragment);
   });

@@ -6,7 +6,7 @@
  * stdout (stderr for errors).
  */
 export interface SafeMeta {
-  /** Stripe object ID, e.g. pi_…, ch_…, dp_… */
+  /** Stripe object ID, e.g. pi_…, sub_…, in_…, dp_… */
   stripeId?: string;
   /** Stripe event ID evt_… */
   eventId?: string;

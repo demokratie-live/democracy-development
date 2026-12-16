@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { vi } from 'vitest';
 import { buildApp, PREFIX, type AppDeps } from '../app';
@@ -13,6 +14,22 @@ export const testEnv = {
   STRIPE_PUBLISHABLE_KEY: 'pk_test_dummy',
   STRIPE_WEBHOOK_SECRET: TEST_WEBHOOK_SECRET,
   STRIPE_PAYMENT_METHOD_CONFIGURATION_ID: 'pmc_test',
+  STRIPE_DONATION_PRODUCT_ID: 'prod_test',
+  STRIPE_PORTAL_CONFIGURATION_ID: 'bpc_test',
+  STRIPE_PORTAL_LOGIN_URL: 'https://billing.stripe.com/p/login/test_1',
+};
+
+/** A donor as the app knows it: the key and the subscription ID. Stripe only knows the hash. */
+export const testDonor = (fill: number, subscriptionId?: string) => {
+  const key = Buffer.alloc(32, fill);
+  return {
+    key: key.toString('base64url'),
+    keyHash: createHash('sha256').update(key).digest('hex'),
+    headers: {
+      authorization: `DonorKey ${key.toString('base64url')}`,
+      ...(subscriptionId ? { 'donation-subscription': subscriptionId } : {}),
+    } as Record<string, string>,
+  };
 };
 
 export const buildDeps = (overrides: Partial<AppDeps> = {}, env: Record<string, string> = testEnv): AppDeps => {

@@ -22,14 +22,20 @@ export interface DonationFeeConfig {
 
 export interface DonationConfig {
   enabled: boolean;
-  /** Monthly donations are not offered by this service yet. */
-  monthlyEnabled: false;
+  /** Offer new monthly donations. Existing ones can always be managed. */
+  monthlyEnabled: boolean;
   stripe: {
     secretKey: string | null;
     publishableKey: string | null;
     webhookSecret: string | null;
     /** Stripe payment method configuration (pmc_…) that controls the offered payment methods. */
     paymentMethodConfigurationId: string | null;
+    /** Product (prod_…) the prices of monthly donations belong to. */
+    donationProductId: string | null;
+    /** Customer portal configuration (bpc_…) for sessions opened from the app. */
+    portalConfigurationId: string | null;
+    /** Login link of the customer portal, for donors without their original device. */
+    portalLoginUrl: string | null;
   };
   merchantDisplayName: string;
   merchantCountryCode: 'DE';
@@ -40,7 +46,7 @@ export interface DonationConfig {
   fees: DonationFeeConfig;
   bankTransfer: { holder: string; iban: string; bic: string };
   legal: { privacyUrl: string; nonprofitProofUrl: string; simplifiedReceiptUrl: string };
-  /** Recipient shown in the PaymentIntent description. */
+  /** Recipient shown in the payment description and on the receipt. */
   organization: string;
 }
 
@@ -56,6 +62,12 @@ type Env = Record<string, string | undefined>;
 const nonEmpty = (value: string | undefined): string | null => {
   const trimmed = value?.trim();
   return trimmed ? trimmed : null;
+};
+
+const parseBoolean = (env: Env, key: string, fallback: boolean, problems: string[]): boolean => {
+  const raw = nonEmpty(env[key]);
+  if (raw !== null && raw !== 'true' && raw !== 'false') problems.push(`${key} muss "true" oder "false" sein`);
+  return raw === null ? fallback : raw === 'true';
 };
 
 const parseInteger = (env: Env, key: string, fallback: number, problems: string[]): number => {
@@ -100,31 +112,31 @@ export const keyMode = (key: string | null): 'test' | 'live' | null => {
 export const loadDonationConfig = (env: Env = process.env): DonationConfig => {
   const problems: string[] = [];
 
-  const enabledRaw = nonEmpty(env.DONATIONS_ENABLED);
-  if (enabledRaw !== null && enabledRaw !== 'true' && enabledRaw !== 'false') {
-    problems.push('DONATIONS_ENABLED muss "true" oder "false" sein');
-  }
-  const enabled = enabledRaw === 'true';
+  const enabled = parseBoolean(env, 'DONATIONS_ENABLED', false, problems);
+  const monthlyEnabled = parseBoolean(env, 'DONATION_MONTHLY_ENABLED', true, problems);
 
-  const defaultIntervalRaw = nonEmpty(env.DONATION_DEFAULT_INTERVAL) ?? 'one_time';
-  if (defaultIntervalRaw === 'monthly') {
-    problems.push('DONATION_DEFAULT_INTERVAL=monthly ist nicht möglich, solange Dauerspenden nicht angeboten werden');
-  } else if (defaultIntervalRaw !== 'one_time') {
-    problems.push('DONATION_DEFAULT_INTERVAL muss "one_time" sein');
+  const defaultInterval = nonEmpty(env.DONATION_DEFAULT_INTERVAL) ?? (monthlyEnabled ? 'monthly' : 'one_time');
+  if (defaultInterval !== 'one_time' && defaultInterval !== 'monthly') {
+    problems.push('DONATION_DEFAULT_INTERVAL muss "one_time" oder "monthly" sein');
+  } else if (defaultInterval === 'monthly' && !monthlyEnabled) {
+    problems.push('DONATION_DEFAULT_INTERVAL=monthly ist nicht möglich, wenn DONATION_MONTHLY_ENABLED=false');
   }
 
   const config: DonationConfig = {
     enabled,
-    monthlyEnabled: false,
+    monthlyEnabled,
     stripe: {
       secretKey: nonEmpty(env.STRIPE_SECRET_KEY),
       publishableKey: nonEmpty(env.STRIPE_PUBLISHABLE_KEY),
       webhookSecret: nonEmpty(env.STRIPE_WEBHOOK_SECRET),
       paymentMethodConfigurationId: nonEmpty(env.STRIPE_PAYMENT_METHOD_CONFIGURATION_ID),
+      donationProductId: nonEmpty(env.STRIPE_DONATION_PRODUCT_ID),
+      portalConfigurationId: nonEmpty(env.STRIPE_PORTAL_CONFIGURATION_ID),
+      portalLoginUrl: nonEmpty(env.STRIPE_PORTAL_LOGIN_URL),
     },
     merchantDisplayName: nonEmpty(env.DONATION_MERCHANT_DISPLAY_NAME) ?? 'DEMOCRACY Deutschland e.V.',
     merchantCountryCode: 'DE',
-    defaultInterval: 'one_time',
+    defaultInterval: defaultInterval === 'monthly' ? 'monthly' : 'one_time',
     minAmountCents: parseInteger(env, 'DONATION_MIN_CENTS', 500, problems),
     maxAmountCents: parseInteger(env, 'DONATION_MAX_CENTS', 100000, problems),
     presets: {
@@ -184,6 +196,16 @@ export const loadDonationConfig = (env: Env = process.env): DonationConfig => {
     for (const [key, value] of required) {
       if (!value) problems.push(`${key} fehlt, obwohl DONATIONS_ENABLED=true`);
     }
+    if (monthlyEnabled) {
+      const requiredMonthly: [string, string | null][] = [
+        ['STRIPE_DONATION_PRODUCT_ID', config.stripe.donationProductId],
+        // Without an own configuration Stripe uses the account default, which is shared with DonorBox.
+        ['STRIPE_PORTAL_CONFIGURATION_ID', config.stripe.portalConfigurationId],
+      ];
+      for (const [key, value] of requiredMonthly) {
+        if (!value) problems.push(`${key} fehlt für Dauerspenden (oder DONATION_MONTHLY_ENABLED=false setzen)`);
+      }
+    }
   }
   if (config.stripe.secretKey && !/^(sk|rk)_(test|live)_/.test(config.stripe.secretKey)) {
     problems.push('STRIPE_SECRET_KEY muss mit sk_ oder rk_ (test/live) beginnen');
@@ -201,6 +223,16 @@ export const loadDonationConfig = (env: Env = process.env): DonationConfig => {
   }
   if (config.stripe.paymentMethodConfigurationId && !config.stripe.paymentMethodConfigurationId.startsWith('pmc_')) {
     problems.push('STRIPE_PAYMENT_METHOD_CONFIGURATION_ID muss mit pmc_ beginnen');
+  }
+  if (config.stripe.donationProductId && !config.stripe.donationProductId.startsWith('prod_')) {
+    problems.push('STRIPE_DONATION_PRODUCT_ID muss mit prod_ beginnen');
+  }
+  if (config.stripe.portalConfigurationId && !config.stripe.portalConfigurationId.startsWith('bpc_')) {
+    problems.push('STRIPE_PORTAL_CONFIGURATION_ID muss mit bpc_ beginnen');
+  }
+  // The app rejects the whole configuration if this is not a URL, so check it here.
+  if (config.stripe.portalLoginUrl && !/^https:\/\/\S+$/.test(config.stripe.portalLoginUrl)) {
+    problems.push('STRIPE_PORTAL_LOGIN_URL muss mit https:// beginnen');
   }
 
   if (problems.length > 0) {

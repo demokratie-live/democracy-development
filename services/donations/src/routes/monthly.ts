@@ -1,0 +1,134 @@
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import type Stripe from 'stripe';
+import type { DonationConfig } from '../config';
+import { DONATION_SOURCE } from '../constants';
+import { findOwnSubscription, readDonorCredentials } from '../donorKey';
+import { DonationError } from '../errors';
+import { chargedAmountCents } from '../fees';
+import { idOf, isoDate, isScheduledToEnd } from '../handlers/shared';
+import { donationLog } from '../log';
+import { stripeErrorCode, toDonationError } from '../stripeHelpers';
+import { validateDonationRequest, validateIdempotencyKey } from '../validation';
+
+/**
+ * `POST /donations/v1/monthly` (deferred intent): creates a Stripe Billing subscription with an
+ * inline price and returns the client secret of the first invoice; the app confirms it in the payment
+ * sheet (`setupFutureUsage: OffSession`).
+ *
+ * `paymentMethodId` is validated but not passed on: the payment sheet confirms the first invoice with
+ * the chosen method itself, `save_default_payment_method` then makes it the default.
+ *
+ * The app sends the subscription ID it already knows, if any. A running subscription blocks a second
+ * one, an unpaid one (e.g. declined card) is replaced. Without a database there is no lock across
+ * devices: a donor can set up one monthly donation per device, as before.
+ *
+ * Customers are never looked up by e-mail. The address is unconfirmed, and the donor key opens the
+ * customer portal of its customer.
+ */
+
+/** Statuses in which Stripe may still charge the donor. */
+const RUNNING = new Set<Stripe.Subscription.Status>(['active', 'trialing', 'past_due', 'unpaid', 'paused']);
+
+export const monthlyRoute =
+  ({ config, stripe }: { config: DonationConfig; stripe: Stripe }) =>
+  async (request: FastifyRequest, reply: FastifyReply) => {
+    const credentials = readDonorCredentials(request.headers);
+    const idempotencyKey = validateIdempotencyKey(request.headers['idempotency-key']);
+    const input = validateDonationRequest(request.body, config);
+    const { email } = input;
+    if (!email) throw new DonationError('email_required');
+    const amount = chargedAmountCents(
+      input.amountCents,
+      { coverFees: input.coverFees, interval: 'monthly' },
+      config.fees,
+    );
+    // The app displayed another amount (outdated fees): create nothing at Stripe.
+    if (input.expectedChargedAmountCents !== null && input.expectedChargedAmountCents !== amount) {
+      throw new DonationError('amount_changed');
+    }
+    const product = config.stripe.donationProductId;
+    if (!product) throw new DonationError('donations_disabled');
+
+    /** Keeps the customer of the known subscription, unless it was deleted at Stripe. */
+    const customerFor = async (current: Stripe.Subscription | null): Promise<string> => {
+      const known = idOf(current?.customer);
+      if (known) {
+        try {
+          const updated = await stripe.customers.update(
+            known,
+            { email },
+            { idempotencyKey: `${idempotencyKey}:customer-email` },
+          );
+          return updated.id;
+        } catch (error) {
+          if ((error as { code?: string })?.code !== 'resource_missing') throw error;
+        }
+      }
+      const created = await stripe.customers.create(
+        { email, preferred_locales: ['de'], metadata: { source: DONATION_SOURCE, kind: 'monthly' } },
+        { idempotencyKey: `${idempotencyKey}:customer` },
+      );
+      return created.id;
+    };
+
+    let subscription: Stripe.Subscription;
+    try {
+      const current = await findOwnSubscription(stripe, credentials);
+      const running = current !== null && RUNNING.has(current.status);
+      if (running && !isScheduledToEnd(current)) throw new DonationError('subscription_exists');
+      if (current?.status === 'incomplete') {
+        await stripe.subscriptions.cancel(current.id);
+        donationLog.info('Unbezahlte Dauerspende ersetzt', { stripeId: current.id });
+      }
+
+      subscription = await stripe.subscriptions.create(
+        {
+          customer: await customerFor(current),
+          items: [{ price_data: { currency: 'eur', product, unit_amount: amount, recurring: { interval: 'month' } } }],
+          payment_behavior: 'default_incomplete',
+          payment_settings: { save_default_payment_method: 'on_subscription' },
+          description: `Monatliche Spende an ${config.organization}`,
+          metadata: {
+            source: DONATION_SOURCE,
+            interval: 'monthly',
+            key_hash: credentials.keyHash,
+            base_amount: String(input.amountCents),
+            cover_fees: String(input.coverFees),
+            platform: input.platform,
+            app_version: input.appVersion ?? '',
+          },
+          expand: ['latest_invoice.confirmation_secret'],
+        },
+        { idempotencyKey: `${idempotencyKey}:subscription` },
+      );
+
+      // A cancelled donation that still runs until the end of its period could be reactivated in the
+      // customer portal and would then be charged in addition, so it ends now.
+      if (running) {
+        await stripe.subscriptions.cancel(current.id).catch((error: unknown) => {
+          donationLog.warn('Gekündigte Dauerspende konnte nicht sofort beendet werden', {
+            stripeId: current.id,
+            code: stripeErrorCode(error),
+          });
+        });
+      }
+    } catch (error) {
+      if (error instanceof DonationError) throw error;
+      donationLog.warn('Dauerspende konnte nicht angelegt werden', { code: stripeErrorCode(error) });
+      throw toDonationError(error);
+    }
+
+    const invoice = subscription.latest_invoice as Stripe.Invoice | null;
+    const clientSecret = invoice?.confirmation_secret?.client_secret;
+    if (!clientSecret) {
+      donationLog.error('Dauerspende ohne confirmation_secret', { stripeId: subscription.id });
+      throw new DonationError('stripe_error');
+    }
+    donationLog.info('Dauerspende angelegt', { stripeId: subscription.id });
+    return reply.send({
+      clientSecret,
+      subscriptionId: subscription.id,
+      chargedAmountCents: amount,
+      currentPeriodEnd: isoDate(subscription.items.data[0]?.current_period_end),
+    });
+  };

@@ -1,21 +1,22 @@
 /**
  * Deduplication of webhook events by event ID, in process memory.
  *
- * The service keeps no database. The handlers only write log entries and have no external effect,
- * so a duplicate that slips through (e.g. after a restart or on another replica) causes at most a
- * duplicate log line. This store keeps those lines and the parallel-delivery case in check.
+ * The service keeps no database. The handlers write log entries and complete the payment of a monthly
+ * donation (receipt address, metadata), which can be repeated without effect. A duplicate that slips
+ * through (e.g. after a restart or on another replica) therefore causes at most a duplicate log line.
+ * This store keeps those lines and the parallel-delivery case in check.
  */
 
-export type ClaimResult = { status: 'claimed'; token: string } | { status: 'busy' } | { status: 'done' };
+export type ClaimResult = { status: 'claimed'; claimId: string } | { status: 'busy' } | { status: 'done' };
 
 export interface WebhookEventStore {
   claim(eventId: string, eventType: string): Promise<ClaimResult>;
-  complete(eventId: string, token: string): Promise<void>;
-  release(eventId: string, token: string): Promise<void>;
+  complete(eventId: string, claimId: string): Promise<void>;
+  release(eventId: string, claimId: string): Promise<void>;
 }
 
 interface Entry {
-  token: string;
+  claimId: string;
   done: boolean;
   expiresAt: number;
 }
@@ -60,19 +61,19 @@ export const createMemoryEventStore = ({
       if (existing?.done) return { status: 'done' };
       if (existing) return { status: 'busy' };
       counter += 1;
-      const token = `claim-${counter}`;
-      entries.set(eventId, { token, done: false, expiresAt: now() + lockMs });
+      const claimId = `claim-${counter}`;
+      entries.set(eventId, { claimId, done: false, expiresAt: now() + lockMs });
       prune();
-      return { status: 'claimed', token };
+      return { status: 'claimed', claimId };
     },
-    async complete(eventId, token) {
+    async complete(eventId, claimId) {
       const entry = entries.get(eventId);
-      if (entry?.token !== token) return;
+      if (entry?.claimId !== claimId) return;
       entries.delete(eventId);
-      entries.set(eventId, { token, done: true, expiresAt: now() + retainMs });
+      entries.set(eventId, { claimId, done: true, expiresAt: now() + retainMs });
     },
-    async release(eventId, token) {
-      if (entries.get(eventId)?.token === token) entries.delete(eventId);
+    async release(eventId, claimId) {
+      if (entries.get(eventId)?.claimId === claimId) entries.delete(eventId);
     },
   };
   return store;

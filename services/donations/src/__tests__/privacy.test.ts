@@ -2,7 +2,7 @@ import { afterEach, describe, it, expect, vi } from 'vitest';
 import type Stripe from 'stripe';
 import { createOneTimeHandlers } from '../handlers/oneTime';
 import { createStripeClient } from '../stripe';
-import { buildDeps, captureOutput, startServer, TEST_WEBHOOK_SECRET } from './helpers';
+import { buildDeps, captureOutput, startServer, TEST_WEBHOOK_SECRET, testDonor } from './helpers';
 
 const EMAIL = 'erika.mustermann@example.org';
 const NAME = 'Erika Mustermann';
@@ -81,5 +81,55 @@ describe('Datensparsame Logs', () => {
     expect(log).not.toContain('127.0.0.1');
     expect(log).not.toContain(EMAIL);
     expect(log).not.toContain('Erika');
+  });
+
+  it('schreibt beim Anlegen und Verwalten einer Dauerspende weder E-Mail noch Spender-Schlüssel ins Log', async () => {
+    const donor = testDonor(3, 'sub_1');
+    const own = {
+      id: 'sub_1',
+      status: 'active',
+      customer: 'cus_1',
+      metadata: { source: 'democracy-app', interval: 'monthly', key_hash: donor.keyHash },
+      items: { data: [] },
+    };
+    const stripe = {
+      customers: { create: vi.fn(async () => ({ id: 'cus_1' })) },
+      subscriptions: {
+        create: vi.fn(async () => ({
+          ...own,
+          latest_invoice: { confirmation_secret: { client_secret: 'pi_1_secret_x' } },
+        })),
+        retrieve: vi
+          .fn()
+          .mockResolvedValueOnce(own)
+          .mockRejectedValueOnce({ type: 'StripeAPIError', message: `Abo von ${EMAIL}` }),
+        update: vi.fn(async () => own),
+      },
+    };
+    const output = captureOutput();
+    const server = await startServer(buildDeps({ stripe: stripe as unknown as Stripe }));
+    cleanup = async () => {
+      await server.close();
+      output.restore();
+    };
+
+    const created = await fetch(`${server.url}/monthly`, {
+      method: 'POST',
+      headers: {
+        ...testDonor(3).headers,
+        'content-type': 'application/json',
+        'idempotency-key': '3f2504e0-4f89-41d3-9a0c-0305e82c3304',
+        'x-forwarded-for': CLIENT_IP,
+      },
+      body: JSON.stringify({ amountCents: 1000, email: EMAIL, paymentMethodId: 'pm_1', platform: 'ios' }),
+    });
+    expect(created.status).toBe(200);
+    expect((await fetch(`${server.url}/monthly`, { method: 'DELETE', headers: donor.headers })).status).toBe(200);
+    expect((await fetch(`${server.url}/monthly`, { headers: donor.headers })).status).toBe(502);
+
+    const log = output.text();
+    expect(log).toContain('Dauerspende angelegt');
+    expect(log).toContain('Dauerspende verwalten fehlgeschlagen');
+    for (const secret of [EMAIL, CLIENT_IP, donor.key, donor.keyHash]) expect(log).not.toContain(secret);
   });
 });

@@ -7,7 +7,7 @@ describe('createMemoryEventStore', () => {
     const store = createMemoryEventStore({ retainMs: 1000, now: () => now });
     const claim = await store.claim('evt_1', 'payment_intent.succeeded');
     expect(claim.status).toBe('claimed');
-    await store.complete('evt_1', (claim as { token: string }).token);
+    await store.complete('evt_1', (claim as { claimId: string }).claimId);
     expect((await store.claim('evt_1', 'payment_intent.succeeded')).status).toBe('done');
 
     now = 1001;
@@ -23,7 +23,7 @@ describe('createMemoryEventStore', () => {
     expect((await store.claim('evt_1', 'x')).status).toBe('claimed');
   });
 
-  it('ignoriert complete und release mit fremdem Token', async () => {
+  it('ignoriert complete und release mit fremder Claim-ID', async () => {
     const store = createMemoryEventStore();
     await store.claim('evt_1', 'x');
     await store.complete('evt_1', 'falsch');

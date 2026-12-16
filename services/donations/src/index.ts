@@ -2,6 +2,7 @@ import { buildApp } from './app';
 import { DonationConfigError, keyMode, loadDonationConfig } from './config';
 import { createMemoryEventStore } from './eventStore';
 import { createAccountAlertHandlers } from './handlers/accountAlerts';
+import { createMonthlyHandlers } from './handlers/monthly';
 import { createOneTimeHandlers } from './handlers/oneTime';
 import { donationLog } from './log';
 import { createStripeClient } from './stripe';
@@ -27,7 +28,13 @@ const main = async () => {
     config,
     stripe,
     eventStore: createMemoryEventStore(),
-    webhookHandlers: stripe ? { ...createOneTimeHandlers(), ...createAccountAlertHandlers({ stripe }) } : {},
+    webhookHandlers: stripe
+      ? {
+          ...createOneTimeHandlers(),
+          ...createMonthlyHandlers({ stripe, organization: config.organization }),
+          ...createAccountAlertHandlers({ stripe }),
+        }
+      : {},
   });
 
   const port = Number(process.env.PORT ?? 3000);

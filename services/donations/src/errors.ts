@@ -8,11 +8,16 @@ export type DonationErrorCode =
   | 'amount_out_of_range'
   | 'amount_changed'
   | 'invalid_email'
+  | 'email_required'
   | 'invalid_platform'
   | 'invalid_payment_method'
   | 'payment_method_not_allowed'
   | 'invalid_idempotency_key'
   | 'idempotency_conflict'
+  | 'invalid_donor_key'
+  | 'not_found'
+  | 'not_active'
+  | 'subscription_exists'
   | 'rate_limited'
   | 'donations_disabled'
   | 'invalid_signature'
@@ -24,11 +29,16 @@ const MESSAGES: Record<DonationErrorCode, string> = {
   amount_out_of_range: 'Der Betrag liegt außerhalb des erlaubten Bereichs.',
   amount_changed: 'Der Betrag hat sich geändert (neue Gebührensätze). Bitte prüfe den Betrag und spende erneut.',
   invalid_email: 'Bitte gib eine gültige E-Mail-Adresse an.',
+  email_required: 'Für eine monatliche Spende brauchen wir Deine E-Mail-Adresse.',
   invalid_platform: 'Unbekannte Plattform.',
   invalid_payment_method: 'Die Zahlungsart ist ungültig.',
   payment_method_not_allowed: 'Diese Zahlungsart ist hierfür leider nicht verfügbar.',
   invalid_idempotency_key: 'Die Anfrage ist ungültig (Idempotency-Key).',
   idempotency_conflict: 'Dieser Zahlungsversuch wurde bereits verarbeitet. Bitte versuche es erneut.',
+  invalid_donor_key: 'Deine Dauerspende konnte nicht zugeordnet werden.',
+  not_found: 'Es wurde keine Dauerspende gefunden.',
+  not_active: 'Diese Dauerspende ist nicht aktiv.',
+  subscription_exists: 'Du hast bereits eine aktive Dauerspende. Du kannst sie unter „Dauerspende verwalten“ ändern.',
   rate_limited: 'Zu viele Versuche. Bitte warte ein paar Minuten.',
   donations_disabled: 'Spenden in der App sind gerade nicht möglich. Du kannst gerne per Überweisung spenden.',
   invalid_signature: 'Ungültige Signatur.',
@@ -37,7 +47,11 @@ const MESSAGES: Record<DonationErrorCode, string> = {
 };
 
 const STATUS: Partial<Record<DonationErrorCode, number>> = {
+  invalid_donor_key: 401,
+  not_found: 404,
   amount_changed: 409,
+  not_active: 409,
+  subscription_exists: 409,
   idempotency_conflict: 409,
   rate_limited: 429,
   donations_disabled: 503,
