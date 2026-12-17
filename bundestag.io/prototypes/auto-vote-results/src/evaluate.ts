@@ -1,0 +1,351 @@
+// Stufe 1 ohne KI: Statuszeile -> Protokollausschnitt -> Regel-Parser -> Prüfungen.
+// Vergleicht das Ergebnis mit den Eintragungen in bundestag.io. Liest nur Dateien aus --data, schreibt nur nach --out.
+//
+//   node src/evaluate.ts <19|20|21> [--data data] [--out out]
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { parseArgs } from 'node:util';
+import {
+  loadProtocol,
+  findExcerpts,
+  findPdfExcerpts,
+  cleanPdfText,
+  findFinalVote,
+  protocolName,
+  type Protocol,
+} from './protocol.ts';
+import { collectStatusItems, itemsFor, classify, type StatusDecision } from './status.ts';
+import {
+  splitUnits,
+  parseUnit,
+  flip,
+  outcomeBySeats,
+  useDate,
+  parties,
+  type Party,
+  type Vote,
+  type Unit,
+  type Parsed,
+} from './votes.ts';
+import type { ApiConferenceWeek, ApiProcedure } from './types.ts';
+
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: { data: { type: 'string', default: 'data' }, out: { type: 'string', default: 'out' } },
+});
+const WP = Number(positionals[0]);
+const PERIODS: Record<number, [string, string]> = {
+  19: ['2017-10-24', '2021-10-26'],
+  20: ['2021-10-26', '2025-03-25'],
+  21: ['2025-03-25', '9999-12-31'],
+};
+if (!PERIODS[WP]) {
+  console.error('Aufruf: node src/evaluate.ts <19|20|21> [--data data] [--out out]');
+  process.exit(1);
+}
+const DATA = values.data!;
+const PROTOCOLS = `${DATA}/protocols`;
+const OUT = values.out!;
+// WP 21: Regeln bis Juni 2026 entwickelt, ab Juli 2026 zurückgehalten
+const HOLDOUT_FROM = '2026-07-01';
+
+const procedures: ApiProcedure[] = JSON.parse(readFileSync(`${DATA}/procedures-wp${WP}.json`, 'utf8'));
+const weeks: ApiConferenceWeek[] = JSON.parse(readFileSync(`${DATA}/conference-weeks.json`, 'utf8'));
+const [from, to] = PERIODS[WP];
+const statusItems = collectStatusItems(weeks).filter((it) => it.date >= from && it.date < to);
+
+const protocols = new Map<number, Protocol | null>();
+const protocol = (nr: number) => {
+  if (!protocols.has(nr))
+    protocols.set(nr, existsSync(`${PROTOCOLS}/${protocolName(WP, nr)}.xml`) ? loadProtocol(PROTOCOLS, WP, nr) : null);
+  return protocols.get(nr)!;
+};
+
+type Votes = Partial<Record<Party, Vote>>;
+
+const INITIATOR: [RegExp, Party[]][] = [
+  [/CDU\/CSU.*SPD|SPD.*CDU\/CSU/, ['Union', 'SPD']],
+  [/CDU\/CSU/, ['Union']],
+  [/\bSPD\b/, ['SPD']],
+  [/AfD/, ['AfD']],
+  [/BÜNDNIS 90|GRÜNEN/i, ['Grüne']],
+  [/Die Linke|DIE LINKE/i, ['Linke']],
+  [/\bFDP\b/, ['FDP']],
+  [/\bBSW\b/, ['BSW']],
+];
+/** Fraktionen, die die Vorlage eingebracht haben; sie stimmen ihr fast immer zu */
+const initiators = (p: ApiProcedure): Party[] => {
+  const first = (p.history ?? []).find((h) => /Urheber/.test(h.initiator ?? ''))?.initiator ?? '';
+  if (/Bundesregierung|Bundesrat/.test(first)) return [];
+  const found = new Set<Party>();
+  for (const part of first.split(/,|\bund\b/))
+    for (const [re, ps] of INITIATOR)
+      if (re.test(part)) {
+        ps.forEach((x) => found.add(x));
+        break;
+      }
+  return [...found];
+};
+
+const PARTY_NAME: Record<string, Party> = {
+  'CDU/CSU': 'Union',
+  CDU: 'Union',
+  'B90/GRÜNE': 'Grüne',
+  'B90/Grüne': 'Grüne',
+  'Die Linke': 'Linke',
+  'DIE LINKE.': 'Linke',
+  'Gruppe Die Linke': 'Linke',
+  'Gruppe BSW': 'BSW',
+};
+/** Eintragung bezogen auf Antrag bzw. Gesetzentwurf, so wie die App sie zeigt (umgedreht nur bei Beschlussempfehlung + "ablehnen") */
+const enteredVotes = (p: ApiProcedure): Votes | null => {
+  const vr = p.customData?.voteResults;
+  if (p.namedVote || !vr?.partyVotes?.length) return null;
+  const v = Object.fromEntries(
+    vr.partyVotes.filter((x) => !/^fraktionslos/.test(x.party)).map((x) => [PARTY_NAME[x.party] ?? x.party, x.main]),
+  ) as Votes;
+  return vr.votingDocument === 'recommendedDecision' && vr.votingRecommendation === false ? flip(v) : v;
+};
+
+const pickDecision = (ds: StatusDecision[]) => {
+  const sach = ds.filter((d) => d.art === 'SACH');
+  const pool = sach.length ? sach : ds;
+  // letzte Entscheidung; bei Gesetzen zählt die Schlussabstimmung, nicht die 2. Beratung
+  return [...pool]
+    .sort(
+      (a, b) =>
+        a.item.date.localeCompare(b.item.date) ||
+        Number(/2\. Beratung/.test(b.item.text)) - Number(/2\. Beratung/.test(a.item.text)),
+    )
+    .pop();
+};
+
+const pickUnit = (units: Unit[], mainDocs: string[], d: StatusDecision, type: string) => {
+  // Abstimmungen über Änderungs- oder Entschließungsanträge gehören nicht zum Vorgang
+  const own = units.filter(
+    (u) =>
+      !/(?:Wer stimmt für|zustimmen wollen|für) (?:den|diesen) (?:Änderungs|Entschließungs)antrag|(?:Änderungs|Entschließungs)antrag (?:ist|wurde) [^.]*(?:angenommen|abgelehnt)/.test(
+        u.text,
+      ),
+  );
+  let cand = own.filter((u) => u.docs.some((n) => mainDocs.includes(n)));
+  if (!cand.length && d.beNumber) {
+    // nur über die Beschlussempfehlung gefunden: Buchstabe muss passen, keine fremde Drucksache im Text
+    const letter = d.buchstabe ? new RegExp(`Buchstabe ${d.buchstabe}\\b`) : undefined;
+    cand = own.filter(
+      (u) =>
+        u.docs.includes(d.beNumber!) &&
+        (!letter || letter.test(u.text) || (!/Buchstabe/.test(u.text) && letter.test(u.ctx))) &&
+        [...u.text.matchAll(/\b\d{2}\/\d{1,5}\b/g)].every((m) => m[0] === d.beNumber || mainDocs.includes(m[0])),
+    );
+  }
+  if (d.buchstabe) {
+    const withLetter = cand.filter((u) => new RegExp(`Buchstabe ${d.buchstabe}\\b`).test(u.ctx + ' ' + u.text));
+    if (withLetter.length) cand = withLetter;
+  }
+  if (type === 'Gesetzgebung') {
+    const final = cand.filter((u) => /Schlussabstimmung|[Dd]ritte[n]? Beratung|dritter Beratung/.test(u.text));
+    if (final.length) return final.pop();
+  }
+  // direkte Nennung vor geerbter
+  const direct = cand.filter((u) => !u.inherited);
+  return (direct.length ? direct : cand).pop();
+};
+
+/** Gesetz ohne dritte Beratung nur, wenn der Entwurf schon in zweiter Beratung abgelehnt wurde */
+const finalVoteOk = (p: ApiProcedure, unitText: string, d: StatusDecision) => {
+  if (p.type !== 'Gesetzgebung') return true;
+  // der Aufruf zur Schlussabstimmung muss vor der ersten Antwort stehen, nicht danach als Überschrift
+  const t = unitText.replace(/\[[^\]]*\]/g, ' ');
+  const fin = t.search(/Schlussabstimmung|[Dd]ritte[nr]? Beratung/);
+  const firstAnswer = t.search(/\s[–—-]\s/);
+  if (
+    fin >= 0 &&
+    (firstAnswer < 0 || fin < firstAnswer) &&
+    !/(?:zweiter|2\.) Beratung (?:\S+ ){0,12}?angenommen/.test(t)
+  )
+    return true;
+  return (
+    d.outcome === 'ABGELEHNT' && /zweiter Beratung abgelehnt|2\. Beratung abgelehnt/.test(unitText + ' ' + d.item.text)
+  );
+};
+
+type Row = {
+  id: string;
+  title: string;
+  type: string;
+  entered: Votes | null;
+  mainDocs: string[];
+  stage: string;
+  status?: string;
+  date?: string;
+  session?: number;
+  art?: string;
+  unit?: string;
+  parsed?: Parsed;
+  votes?: Votes;
+  checks?: Record<string, boolean>;
+  correct?: boolean;
+};
+
+const rows: Row[] = [];
+for (const p of procedures) {
+  const entered = enteredVotes(p);
+  const mainDocs = (p.importantDocuments ?? [])
+    .filter((d) => /^(Antrag|Gesetzentwurf)$/.test(d.type) && d.editor === 'BT' && /^\d+\/\d+$/.test(d.number))
+    .map((d) => d.number);
+  const items = itemsFor(statusItems, p.procedureId, mainDocs);
+  if (!entered && !items.length) continue;
+  const row: Row = { id: p.procedureId, title: p.title, type: p.type, entered, mainDocs, stage: '' };
+  rows.push(row);
+  const d = pickDecision(items.map(classify));
+  if (!d) {
+    row.stage = 'kein Status';
+    continue;
+  }
+  useDate(d.item.date);
+  Object.assign(row, { status: d.item.text, date: d.item.date, session: d.item.session, art: d.art });
+  if (d.art !== 'SACH') {
+    row.stage = `Art ${d.art}`;
+    continue;
+  }
+  const pr = protocol(d.item.session);
+  if (!pr) {
+    row.stage = 'kein Protokoll';
+    continue;
+  }
+  const docs = [...mainDocs, ...(d.beNumber ? [d.beNumber] : [])];
+  let excerpts = findExcerpts(pr, mainDocs);
+  if (!excerpts.length && d.beNumber) excerpts = findExcerpts(pr, [d.beNumber]);
+  // vorläufige XML-Fassungen sind manchmal abgeschnitten: dann zusätzlich der Text des PDFs
+  const pdfText = `${PROTOCOLS}/${protocolName(WP, d.item.session)}.raw.txt`;
+  if (pr.preliminary && existsSync(pdfText))
+    excerpts = [
+      ...excerpts,
+      ...findPdfExcerpts(d.item.session, pr.date, cleanPdfText(readFileSync(pdfText, 'utf8')), docs),
+    ];
+  if (!excerpts.length) {
+    row.stage = 'kein Ausschnitt';
+    continue;
+  }
+  const units = excerpts.flatMap((e) => splitUnits(e.text));
+  if (p.type === 'Gesetzgebung' && !units.some((u) => /Schlussabstimmung|[Dd]ritte[nr]? Beratung/.test(u.text)))
+    for (const e of excerpts) {
+      if (e.end === undefined || !pr.paras[e.end]) continue;
+      const fin = findFinalVote(pr, e.end, docs);
+      if (fin)
+        units.push(...splitUnits(fin).map((u) => ({ ...u, docs: u.docs.length ? u.docs : mainDocs, inherited: true })));
+    }
+  const unit = pickUnit(units, mainDocs, d, p.type);
+  if (!unit) {
+    row.stage = 'keine Abstimmung im Ausschnitt';
+    continue;
+  }
+  row.unit = unit.text;
+  const parsed = parseUnit(unit.text);
+  row.parsed = parsed;
+  if (!parties().every((x) => parsed.votes[x])) {
+    row.stage = 'unvollständig';
+    continue;
+  }
+  // abgestimmt über eine Beschlussempfehlung "ablehnen": Stimmen auf den Antrag bzw. Gesetzentwurf umrechnen
+  const votes = d.votedOn === 'BE' && d.recommendation === 'ABLEHNEN' ? flip(parsed.votes) : parsed.votes;
+  row.votes = votes;
+  const checks = {
+    ergebnisStatus: outcomeBySeats(parsed.votes) === d.outcome,
+    ergebnisSatz: !parsed.resultSentence || parsed.resultSentence === d.outcome,
+    gegenstand: parsed.object === 'UNKNOWN' || (parsed.object === 'BE') === (d.votedOn === 'BE'),
+    initiator: initiators(p).every((x) => votes[x] === 'YES'),
+    keineAbweichler: !parsed.deviants,
+    antwortVorhanden: !parsed.emptyAnswer,
+    keineKorrektur: !parsed.correction,
+    alleAnwesend: !parsed.absent,
+    regulaer: !parsed.irregular,
+    keinWiderspruch: !parsed.conflict && !parsed.summaryMismatch,
+    schlussabstimmung: finalVoteOk(p, unit.text, d),
+  };
+  row.checks = checks;
+  row.stage = Object.values(checks).every(Boolean) ? 'abgedeckt' : 'Prüfung fehlgeschlagen';
+  // verglichen werden die Fraktionen der Eintragung; fehlt dort eine (z. B. BSW), zählt nur der Rest
+  if (entered) row.correct = Object.keys(entered).every((x) => entered[x as Party] === votes[x as Party]);
+}
+
+const report = (label: string, rs: Row[]) => {
+  const withEntry = rs.filter((r) => r.entered);
+  const stages = new Map<string, number>();
+  withEntry.forEach((r) => stages.set(r.stage, (stages.get(r.stage) ?? 0) + 1));
+  const covered = withEntry.filter((r) => r.stage === 'abgedeckt');
+  const failed = withEntry.filter((r) => r.stage === 'Prüfung fehlgeschlagen');
+  console.log(`\n== ${label}: ${withEntry.length} Vorgänge mit Eintragung`);
+  [...stages.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .forEach(([k, v]) => console.log(`   ${String(v).padStart(4)}  ${k}`));
+  const pct = withEntry.length ? ((100 * covered.length) / withEntry.length).toFixed(1) : '0';
+  console.log(
+    `   abgedeckt: ${covered.length} (${pct} %), davon gleich ${covered.filter((r) => r.correct).length}, abweichend ${covered.filter((r) => !r.correct).length}`,
+  );
+  console.log(
+    `   Prüfung fehlgeschlagen: ${failed.length}, davon wären gleich gewesen ${failed.filter((r) => r.correct).length}`,
+  );
+  const fails = new Map<string, number>();
+  failed.forEach((r) => Object.entries(r.checks!).forEach(([k, v]) => !v && fails.set(k, (fails.get(k) ?? 0) + 1)));
+  console.log('   fehlgeschlagene Prüfungen:', Object.fromEntries(fails));
+};
+const dated = (r: Row) => r.date ?? '';
+if (WP === 21) {
+  report(
+    'WP 21 bis Juni 2026 (Entwicklung)',
+    rows.filter((r) => dated(r) < HOLDOUT_FROM),
+  );
+  report(
+    'WP 21 ab Juli 2026 (zurückgehalten)',
+    rows.filter((r) => dated(r) >= HOLDOUT_FROM),
+  );
+} else if (WP === 20) {
+  report(
+    'WP 20 bis Januar 2024',
+    rows.filter((r) => dated(r) < '2024-02-02'),
+  );
+  // ab Februar 2024 Gruppen Die Linke und BSW; die Eintragungen haben meist nur ein Feld "Linke"
+  report(
+    'WP 20 ab Februar 2024 (Gruppen)',
+    rows.filter((r) => dated(r) >= '2024-02-02'),
+  );
+} else report('WP 19', rows);
+
+const noEntry = rows.filter((r) => !r.entered && r.art);
+const arts = new Map<string, number>();
+noEntry.forEach((r) => arts.set(r.art!, (arts.get(r.art!) ?? 0) + 1));
+console.log('\nVorgänge ohne Eintragung mit Statuszeile, nach Art:', Object.fromEntries(arts));
+console.log(
+  `   davon abgedeckt (könnten vorgeschlagen werden): ${noEntry.filter((r) => r.stage === 'abgedeckt').length}`,
+);
+
+// Abweichungen zur Prüfung am Protokoll: abgedeckt, aber anders als eingetragen
+const LABEL: Record<Party, string> = {
+  Union: 'CDU/CSU',
+  SPD: 'SPD',
+  AfD: 'AfD',
+  FDP: 'FDP',
+  Grüne: 'Grüne',
+  Linke: 'Linke',
+  BSW: 'BSW',
+};
+const VOTE_LABEL: Record<Vote, string> = { YES: 'Ja', NO: 'Nein', ABSTINATION: 'Enthaltung' };
+const fmt = (v: Votes) =>
+  (Object.keys(LABEL) as Party[])
+    .filter((p) => v[p])
+    .map((p) => `${LABEL[p]} ${VOTE_LABEL[v[p]!]}`)
+    .join(', ');
+const csv = (xs: (string | number | undefined)[]) =>
+  xs.map((x) => `"${String(x ?? '').replace(/"/g, '""')}"`).join(',');
+const deviations = rows.filter((r) => r.entered && r.stage === 'abgedeckt' && !r.correct);
+mkdirSync(OUT, { recursive: true });
+writeFileSync(
+  `${OUT}/abweichungen-wp${WP}.csv`,
+  [
+    csv(['Vorgang', 'Titel', 'Datum', 'Sitzung', 'Eingetragen', 'Protokoll', 'Statuszeile', 'Ausschnitt']),
+    ...deviations.map((r) => csv([r.id, r.title, r.date, r.session, fmt(r.entered!), fmt(r.votes!), r.status, r.unit])),
+  ].join('\n') + '\n',
+);
+writeFileSync(`${OUT}/rows-wp${WP}.json`, JSON.stringify(rows, null, 1));
+console.log(`\n${deviations.length} Abweichungen: ${OUT}/abweichungen-wp${WP}.csv`);

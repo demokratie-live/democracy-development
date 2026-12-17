@@ -1,0 +1,53 @@
+# Prototyp: Fraktionsstimmen aus dem Plenarprotokoll (Stufe 1, ohne KI)
+
+Phase 0 aus [`docs/auto-vote-results-plan.md`](../../docs/auto-vote-results-plan.md). Der Prototyp liest für nicht-namentliche Abstimmungen die Stimme jeder Fraktion aus dem Plenarprotokoll und vergleicht sie mit den Eintragungen in bundestag.io. Er arbeitet nur lesend: Er schreibt nichts in die API oder die Datenbank, nur Dateien nach `data/` und `out/`.
+
+## Ablauf
+
+1. **Statuszeile** (`ConferenceWeekDetail` → `tops.status.line`): Worüber wurde abgestimmt (Vorlage oder Beschlussempfehlung, Buchstabe, Empfehlung) und mit welchem Ergebnis? Überweisungen, Erledigungen, namentliche Abstimmungen und Hammelsprünge werden hier aussortiert.
+2. **Protokollausschnitt** (`src/protocol.ts`): Präsidiumsabsätze, die eine Drucksache des Vorgangs nennen. Bei Gesetzen wird die Schlussabstimmung auch hinter Erklärungen und Änderungsanträgen gesucht. Ist die XML noch vorläufig und abgeschnitten, kommt der Text des PDFs dazu.
+3. **Regel-Parser** (`src/votes.ts`): Frage und Antwort („Wer stimmt dafür? – Die Koalition.“) und der Schlusssatz („mit den Stimmen der … gegen die Stimmen der … bei Enthaltung der …“).
+4. **Prüfungen** (`src/evaluate.ts`). Ein Vorgang gilt nur als *abgedeckt*, wenn alle Prüfungen bestehen:
+   - Das Ergebnis nach Sitzen passt zur Statuszeile und zum Ergebnissatz.
+   - Der Gegenstand (Beschlussempfehlung oder Vorlage) passt.
+   - Die einbringende Fraktion stimmt zu.
+   - Es gibt keine Abweichler, keine Korrektur oder Wiederholung und keine Nichtteilnahme.
+   - Die Abstimmung verläuft regulär, ohne Nachfragen.
+   - Frage/Antwort und Schlusssatz widersprechen sich nicht.
+   - Bei Gesetzen ist die Schlussabstimmung gefunden.
+
+   Stimmen zu einer Beschlussempfehlung „ablehnen“ werden auf den Antrag bzw. Gesetzentwurf umgerechnet.
+
+## Benutzung
+
+Node ≥ 22.18 (führt TypeScript direkt aus), keine Abhängigkeiten. Für vorläufige Protokolle optional `pdftotext` (poppler).
+
+```sh
+node src/fetch-data.ts 21     # Vorgänge, Sitzungswochen, Protokolle, PDFs nach data/
+node src/evaluate.ts 21       # Bericht; out/rows-wp21.json, out/abweichungen-wp21.csv
+node --test 'test/*.test.ts'
+```
+
+Das Ladeskript fragt api.bundestag.io in kleinen Seiten mit Pausen ab und überspringt vorhandene Dateien. Bitte die Seitengrößen nicht erhöhen: Große Einzelabfragen haben die API schon kurz lahmgelegt. Protokolle kommen aus der Open-Data-Liste auf bundestag.de. Nur wenn eine Sitzung dort fehlt, wird dserver verwendet.
+
+## Ergebnisse (Stand 17.12.2026)
+
+| Zeitraum | mit Eintragung | abgedeckt | gleich | abweichend |
+|---|---:|---:|---:|---:|
+| WP 21 bis Juni 2026 | 305 | 194 (64 %) | 194 | 0 |
+| WP 21 ab Juli 2026 | 213 | 177 (83 %) | 177 | 0 |
+| WP 20 bis Januar 2024 | 667 | 371 (56 %) | 354 | 17 |
+| WP 20 ab Februar 2024 (Gruppen) | 227 | 49 (22 %) | 43 | 6 |
+| WP 19 | 2608 | 1562 (60 %) | 1454 | 108 |
+
+**Abweichungen:** Alle 131 Abweichungen in WP 19 und 20 wurden gegen das Protokoll geprüft, 130 davon blind (die Prüfer wussten nicht, welche Fassung vom Prototyp stammt), eine von Hand. In allen Fällen stützt das Protokoll den Prototyp. Die Eintragungen waren also falsch und werden in der Redaktion korrigiert. Ein häufiges Muster (37 Fälle): Die Stimmen zur Beschlussempfehlung wurden gespeichert, ohne „Ergebnis umdrehen“.
+
+**Sauberer Test:** Der erste Lauf auf WP 19 lief mit eingefrorenem Parser, bevor irgendeine Regel an WP 19 angepasst wurde. Ergebnis: 1589 abgedeckt, 116 Abweichungen, davon 7 Fehler des Prototyps (0,4 % der abgedeckten). Diese Fälle schließen die Prüfungen inzwischen aus. Die Zahlen oben für WP 20 und 21 sind nach Anpassungen an genau diesen Daten entstanden und daher eher optimistisch.
+
+## Grenzen
+
+- Etwa 40 % der Abstimmungen bleiben offen. Die Gründe: meist unvollständige Antworten („Wer stimmt dagegen? – Wer enthält sich? –“ ohne Fraktionen und ohne vollständigen Schlusssatz), dann fehlgeschlagene Prüfungen oder eine Statuszeile, die keine Sachabstimmung zeigt. Für diese Fälle ist Stufe 2 gedacht: ein Claude-Aufruf auf den Ausschnitt, mit denselben Prüfungen.
+- Die blinde Prüfung sah nur den Ausschnitt, den der Prototyp gewählt hatte. Hätte er die falsche Abstimmung erwischt, wäre das dort nicht aufgefallen. Dagegen prüft er Buchstabe und Drucksache.
+- Fraktionen, Gruppen und Sitzzahlen sind je Zeitraum fest hinterlegt (`src/votes.ts`). Fraktionslose werden nicht erfasst. In WP 20 ab Februar 2024 haben die Eintragungen meist kein Feld für das BSW; verglichen werden nur die eingetragenen Fraktionen.
+- Die Statuszeilen sind Voraussetzung. Ändert sich ihr Format, sinkt die Abdeckung, ohne dass Fehler entstehen.
+- Neu geladene Daten können leicht andere Zahlen ergeben: Eintragungen werden korrigiert, und einige Protokolle aus WP 19/20 lagen bei der Messung nur in der vorläufigen Fassung vor.

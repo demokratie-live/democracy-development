@@ -82,6 +82,7 @@ Messung (ohne KI, gegen eingetragene Beschlusstexte): WP 21 mit endgültigen XML
 - Zeitliche Trennung: Prompt und Regeln an Sitzungen bis Juni 2026 entwickeln, Freigabeentscheidung auf Sitzungen ab Juli 2026.
 - Kennzahlen je Fehlerklasse: Abdeckung (Anteil, der alle Prüfungen besteht), Fehlerquote innerhalb der Abdeckung, Kosten und Dauer je Abstimmung.
 - Reihenfolge: zuerst Statuszeile + Regel-Parser ohne KI messen, dann den Claude-Aufruf dazu (Budget ca. 5 €).
+- Stand 17.12.2026: Stufe 1 (ohne KI) ist umgesetzt und gemessen, siehe [`prototypes/auto-vote-results`](../prototypes/auto-vote-results/README.md). Abgedeckt sind in WP 21 64 % (bis Juni 2026) und 83 % (ab Juli), ohne Abweichung; in WP 19/20 22–60 % je Zeitraum. Alle 131 Abweichungen in WP 19/20 waren falsche Eintragungen.
 
 **Phase 1 – Vorschlagsmodus produktiv.** Freigabe für den Automodus erst nach mindestens 150 geprüften Vorschlägen ohne Fehler in der Abdeckung (bei 98 von 100 liegt die untere 95-%-Grenze nur bei 93 %). Bei ca. 30 Fraktionsabstimmungen pro Monat dauert das; Alternative: blinde Doppelerfassung einer Stichprobe. Vorbefüllte Formulare verleiten zum Durchwinken, daher Stichproben gegen das Protokoll.
 
