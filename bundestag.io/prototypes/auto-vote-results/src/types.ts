@@ -11,6 +11,7 @@ export type ApiProcedure = {
   history?: { initiator?: string | null }[] | null;
   customData?: {
     voteResults?: {
+      decisionText?: string | null;
       votingDocument?: string | null;
       votingRecommendation?: boolean | null;
       partyVotes?: { party: string; main: ApiVote }[] | null;

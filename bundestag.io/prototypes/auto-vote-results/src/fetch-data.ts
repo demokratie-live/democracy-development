@@ -78,7 +78,7 @@ const paged = async <T>(pageSize: number, page: (offset: number) => Promise<T[]>
 const PROCEDURE_FIELDS = `procedureId title type namedVote
   importantDocuments { type editor number }
   history { initiator }
-  customData { voteResults { votingDocument votingRecommendation partyVotes { party main } } }`;
+  customData { voteResults { decisionText votingDocument votingRecommendation partyVotes { party main } } }`;
 
 const fetchProcedures = async () => {
   const file = `${DATA}/procedures-wp${WP}.json`;

@@ -14,6 +14,7 @@ import {
   type Protocol,
 } from './protocol.ts';
 import { collectStatusItems, itemsFor, classify, type StatusDecision } from './status.ts';
+import { decisionText, FIRST_QUESTION } from './decision-text.ts';
 import {
   splitUnits,
   parseUnit,
@@ -25,6 +26,7 @@ import {
   type Vote,
   type Unit,
   type Parsed,
+  normalize,
 } from './votes.ts';
 import type { ApiConferenceWeek, ApiProcedure } from './types.ts';
 
@@ -119,6 +121,14 @@ const pickDecision = (ds: StatusDecision[]) => {
     .pop();
 };
 
+/** Buchstabe, über den in der Einheit abgestimmt wird: der letzte vor der ersten Abstimmungsfrage, damit "Buchstabe a und
+ * Buchstabe b" in der Überschrift nicht als a zählt. Nennt der Text keinen, gilt der aus dem Aufruf davor (ctx). */
+const lastLetter = (t: string) => {
+  const q = t.search(FIRST_QUESTION);
+  return [...(q < 0 ? t : t.slice(0, q)).matchAll(/Buchstabe ([a-z])\b/g)].pop()?.[1];
+};
+const letterOf = (u: Unit) => lastLetter(u.text) ?? lastLetter(u.ctx);
+
 const pickUnit = (units: Unit[], mainDocs: string[], d: StatusDecision, type: string) => {
   // Abstimmungen über Änderungs- oder Entschließungsanträge gehören nicht zum Vorgang
   const own = units.filter(
@@ -130,16 +140,15 @@ const pickUnit = (units: Unit[], mainDocs: string[], d: StatusDecision, type: st
   let cand = own.filter((u) => u.docs.some((n) => mainDocs.includes(n)));
   if (!cand.length && d.beNumber) {
     // nur über die Beschlussempfehlung gefunden: Buchstabe muss passen, keine fremde Drucksache im Text
-    const letter = d.buchstabe ? new RegExp(`Buchstabe ${d.buchstabe}\\b`) : undefined;
     cand = own.filter(
       (u) =>
         u.docs.includes(d.beNumber!) &&
-        (!letter || letter.test(u.text) || (!/Buchstabe/.test(u.text) && letter.test(u.ctx))) &&
+        (!d.buchstabe || letterOf(u) === d.buchstabe) &&
         [...u.text.matchAll(/\b\d{2}\/\d{1,5}\b/g)].every((m) => m[0] === d.beNumber || mainDocs.includes(m[0])),
     );
   }
   if (d.buchstabe) {
-    const withLetter = cand.filter((u) => new RegExp(`Buchstabe ${d.buchstabe}\\b`).test(u.ctx + ' ' + u.text));
+    const withLetter = cand.filter((u) => letterOf(u) === d.buchstabe);
     if (withLetter.length) cand = withLetter;
   }
   if (type === 'Gesetzgebung') {
@@ -181,6 +190,8 @@ type Row = {
   session?: number;
   art?: string;
   unit?: string;
+  decisionText?: string;
+  enteredText?: string;
   parsed?: Parsed;
   votes?: Votes;
   checks?: Record<string, boolean>;
@@ -214,15 +225,15 @@ for (const p of procedures) {
     continue;
   }
   const docs = [...mainDocs, ...(d.beNumber ? [d.beNumber] : [])];
-  let excerpts = findExcerpts(pr, mainDocs);
-  if (!excerpts.length && d.beNumber) excerpts = findExcerpts(pr, [d.beNumber]);
+  let xmlExcerpts = findExcerpts(pr, mainDocs);
+  if (!xmlExcerpts.length && d.beNumber) xmlExcerpts = findExcerpts(pr, [d.beNumber]);
   // vorläufige XML-Fassungen sind manchmal abgeschnitten: dann zusätzlich der Text des PDFs
   const pdfText = `${PROTOCOLS}/${protocolName(WP, d.item.session)}.raw.txt`;
-  if (pr.preliminary && existsSync(pdfText))
-    excerpts = [
-      ...excerpts,
-      ...findPdfExcerpts(d.item.session, pr.date, cleanPdfText(readFileSync(pdfText, 'utf8')), docs),
-    ];
+  const pdfExcerpts =
+    pr.preliminary && existsSync(pdfText)
+      ? findPdfExcerpts(d.item.session, pr.date, cleanPdfText(readFileSync(pdfText, 'utf8')), docs)
+      : [];
+  const excerpts = [...xmlExcerpts, ...pdfExcerpts];
   if (!excerpts.length) {
     row.stage = 'kein Ausschnitt';
     continue;
@@ -241,6 +252,23 @@ for (const p of procedures) {
     continue;
   }
   row.unit = unit.text;
+  // Präsidiumstext vor der Einheit im selben Tagesordnungspunkt, für den Beschlusstext
+  const before = (() => {
+    for (const e of xmlExcerpts) {
+      const t = normalize(e.text);
+      const i = t.indexOf(unit.text);
+      if (i < 0) continue;
+      const top = pr.paras[e.start].top;
+      const earlier = pr.paras
+        .slice(Math.max(0, e.start - 60), e.start)
+        .filter((x) => x.top === top && x.speaker === 'praesidium' && x.kind === 'p')
+        .map((x) => x.text);
+      return [...earlier, t.slice(0, i)].join(' ');
+    }
+    return '';
+  })();
+  row.decisionText = decisionText(unit.text, before, d.beNumber);
+  row.enteredText = p.customData?.voteResults?.decisionText ?? undefined;
   const parsed = parseUnit(unit.text);
   row.parsed = parsed;
   if (!parties().every((x) => parsed.votes[x])) {
@@ -320,6 +348,27 @@ console.log(
   `   davon abgedeckt (könnten vorgeschlagen werden): ${noEntry.filter((r) => r.stage === 'abgedeckt').length}`,
 );
 
+// Beschlusstext im Vergleich mit dem gespeicherten Text der Redaktion (Anfang und Ende je 40 Zeichen)
+const plain = (s: string) =>
+  normalize(s)
+    .replace(/[–—]/g, '-')
+    .replace(/[„“”"]/g, '"')
+    .trim();
+const withText = rows.filter((r) => r.decisionText && r.enteredText);
+const textReport = (label: string, rs: Row[]) => {
+  const n = (f: (a: string, b: string) => boolean) =>
+    rs.filter((r) => f(plain(r.decisionText!), plain(r.enteredText!))).length;
+  console.log(
+    `   ${label}: ${rs.length}, gleich ${n((a, b) => a === b)}, gleicher Anfang ${n((a, b) => a.slice(0, 40) === b.slice(0, 40))}, gleiches Ende ${n((a, b) => a.slice(-40) === b.slice(-40))}`,
+  );
+};
+console.log('\nBeschlusstext gegenüber der Redaktion:');
+textReport('alle mit Ausschnitt', withText);
+textReport(
+  'abgedeckt',
+  withText.filter((r) => r.stage === 'abgedeckt'),
+);
+
 // Abweichungen zur Prüfung am Protokoll: abgedeckt, aber anders als eingetragen
 const LABEL: Record<Party, string> = {
   Union: 'CDU/CSU',
@@ -348,4 +397,23 @@ writeFileSync(
   ].join('\n') + '\n',
 );
 writeFileSync(`${OUT}/rows-wp${WP}.json`, JSON.stringify(rows, null, 1));
+writeFileSync(
+  `${OUT}/beschlusstext-wp${WP}.csv`,
+  [
+    csv(['Vorgang', 'Stufe', 'gleicher Anfang', 'gleiches Ende', 'Prototyp', 'Redaktion']),
+    ...withText
+      .filter((r) => plain(r.decisionText!) !== plain(r.enteredText!))
+      .map((r) => {
+        const [a, b] = [plain(r.decisionText!), plain(r.enteredText!)];
+        return csv([
+          r.id,
+          r.stage,
+          String(a.slice(0, 40) === b.slice(0, 40)),
+          String(a.slice(-40) === b.slice(-40)),
+          r.decisionText,
+          r.enteredText,
+        ]);
+      }),
+  ].join('\n') + '\n',
+);
 console.log(`\n${deviations.length} Abweichungen: ${OUT}/abweichungen-wp${WP}.csv`);

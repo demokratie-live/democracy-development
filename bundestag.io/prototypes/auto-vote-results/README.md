@@ -7,7 +7,8 @@ Phase 0 aus [`docs/auto-vote-results-plan.md`](../../docs/auto-vote-results-plan
 1. **Statuszeile** (`ConferenceWeekDetail` → `tops.status.line`): Worüber wurde abgestimmt (Vorlage oder Beschlussempfehlung, Buchstabe, Empfehlung) und mit welchem Ergebnis? Überweisungen, Erledigungen, namentliche Abstimmungen und Hammelsprünge werden hier aussortiert.
 2. **Protokollausschnitt** (`src/protocol.ts`): Präsidiumsabsätze, die eine Drucksache des Vorgangs nennen. Bei Gesetzen wird die Schlussabstimmung auch hinter Erklärungen und Änderungsanträgen gesucht. Ist die XML noch vorläufig und abgeschnitten, kommt der Text des PDFs dazu.
 3. **Regel-Parser** (`src/votes.ts`): Frage und Antwort („Wer stimmt dafür? – Die Koalition.“) und der Schlusssatz („mit den Stimmen der … gegen die Stimmen der … bei Enthaltung der …“).
-4. **Prüfungen** (`src/evaluate.ts`). Ein Vorgang gilt nur als *abgedeckt*, wenn alle Prüfungen bestehen:
+4. **Prüfungen** (`src/evaluate.ts`). Ein Vorgang gilt nur als _abgedeckt_, wenn alle Prüfungen bestehen:
+
    - Das Ergebnis nach Sitzen passt zur Statuszeile und zum Ergebnissatz.
    - Der Gegenstand (Beschlussempfehlung oder Vorlage) passt.
    - Die einbringende Fraktion stimmt zu.
@@ -18,13 +19,15 @@ Phase 0 aus [`docs/auto-vote-results-plan.md`](../../docs/auto-vote-results-plan
 
    Stimmen zu einer Beschlussempfehlung „ablehnen“ werden auf den Antrag bzw. Gesetzentwurf umgerechnet.
 
+5. **Beschlusstext** (`src/decision-text.ts`): der Ausschnitt, der als `decisionText` gespeichert und in der App gezeigt würde (siehe unten).
+
 ## Benutzung
 
 Node ≥ 22.18 (führt TypeScript direkt aus), keine Abhängigkeiten. Für vorläufige Protokolle optional `pdftotext` (poppler).
 
 ```sh
 node src/fetch-data.ts 21     # Vorgänge, Sitzungswochen, Protokolle, PDFs nach data/
-node src/evaluate.ts 21       # Bericht; out/rows-wp21.json, out/abweichungen-wp21.csv
+node src/evaluate.ts 21       # Bericht; out/rows-wp21.json, out/abweichungen-wp21.csv, out/beschlusstext-wp21.csv
 node --test 'test/*.test.ts'
 ```
 
@@ -32,17 +35,43 @@ Das Ladeskript fragt api.bundestag.io in kleinen Seiten mit Pausen ab und übers
 
 ## Ergebnisse (Stand 17.12.2026)
 
-| Zeitraum | mit Eintragung | abgedeckt | gleich | abweichend |
-|---|---:|---:|---:|---:|
-| WP 21 bis Juni 2026 | 305 | 194 (64 %) | 194 | 0 |
-| WP 21 ab Juli 2026 | 213 | 177 (83 %) | 177 | 0 |
-| WP 20 bis Januar 2024 | 667 | 371 (56 %) | 354 | 17 |
-| WP 20 ab Februar 2024 (Gruppen) | 227 | 49 (22 %) | 43 | 6 |
-| WP 19 | 2608 | 1562 (60 %) | 1454 | 108 |
+| Zeitraum                        | mit Eintragung |   abgedeckt | gleich | abweichend |
+| ------------------------------- | -------------: | ----------: | -----: | ---------: |
+| WP 21 bis Juni 2026             |            305 |  194 (64 %) |    194 |          0 |
+| WP 21 ab Juli 2026              |            213 |  177 (83 %) |    177 |          0 |
+| WP 20 bis Januar 2024           |            667 |  372 (56 %) |    355 |         17 |
+| WP 20 ab Februar 2024 (Gruppen) |            227 |   49 (22 %) |     43 |          6 |
+| WP 19                           |           2608 | 1562 (60 %) |   1454 |        108 |
 
 **Abweichungen:** Alle 131 Abweichungen in WP 19 und 20 wurden gegen das Protokoll geprüft, 130 davon blind (die Prüfer wussten nicht, welche Fassung vom Prototyp stammt), eine von Hand. In allen Fällen stützt das Protokoll den Prototyp. Die Eintragungen waren also falsch und werden in der Redaktion korrigiert. Ein häufiges Muster (37 Fälle): Die Stimmen zur Beschlussempfehlung wurden gespeichert, ohne „Ergebnis umdrehen“.
 
 **Sauberer Test:** Der erste Lauf auf WP 19 lief mit eingefrorenem Parser, bevor irgendeine Regel an WP 19 angepasst wurde. Ergebnis: 1589 abgedeckt, 116 Abweichungen, davon 7 Fehler des Prototyps (0,4 % der abgedeckten). Diese Fälle schließen die Prüfungen inzwischen aus. Die Zahlen oben für WP 20 und 21 sind nach Anpassungen an genau diesen Daten entstanden und daher eher optimistisch.
+
+## Beschlusstext
+
+Der Text wird so geschnitten wie in der Korrekturliste vom Dezember 2026, die die Redaktion abgenommen hat:
+
+- **Anfang:** der ganze Satz, der die Abstimmung aufruft, also der letzte Aufruf vor der ersten Abstimmungsfrage („Der Ausschuss für … empfiehlt unter Buchstabe a …“, „Dritte Beratung und Schlussabstimmung.“, „Wir kommen zur Abstimmung über …“). Nie mitten im Satz und nie mitten in der Überschrift des Tagesordnungspunkts. Gibt es keinen Aufruf, beginnt der Text mit der Frage („Wer stimmt für diesen Antrag?“).
+- **Buchstaben:** Beginnt der Satz mit „Unter Buchstabe c empfiehlt der Ausschuss …“, wird der allgemeine Aufruf derselben Beschlussempfehlung aus dem Protokoll davor gestellt, getrennt durch „[…]“. Das gilt nur, wenn dieser Aufruf die Drucksache der Beschlussempfehlung nennt und keinen anderen Buchstaben, Antrag oder Gesetzentwurf. Gibt es keinen solchen Aufruf, bleibt der Satz mit „Unter Buchstabe …“ stehen.
+- **Ende:** der Ergebnissatz. Zwischenrufe werden entfernt, sonst nichts gekürzt.
+
+Die Tests in `test/decision-text.test.ts` halten diese Regeln an Protokollstellen aus der Liste fest. Von den 133 Ausschnitten der Liste schneidet der Parser 130 gleich. Bei zwei weiteren findet er einen besseren Aufruf bzw. folgt der Redaktion: einmal stellt er den Aufruf der Beschlussempfehlung voran, wo die Liste noch mit „Unter Buchstabe“ beginnt, und einmal beginnt er ohne Aufruf an der Frage statt an der Überschrift. Den dritten deckt der Prototyp nicht mehr ab.
+
+Zum Vergleich: die Texte, die die Redaktion bisher gespeichert hat, bei abgedeckten Vorgängen (Leerzeichen, Striche und Anführungszeichen vereinheitlicht):
+
+|       | abgedeckt mit Text |     gleich | gleicher Anfang | gleiches Ende |
+| ----- | -----------------: | ---------: | --------------: | ------------: |
+| WP 21 |                371 | 182 (49 %) |      211 (57 %) |    344 (93 %) |
+| WP 20 |                422 | 169 (40 %) |      238 (56 %) |    357 (85 %) |
+| WP 19 |               1562 | 741 (47 %) |      912 (58 %) |   1305 (84 %) |
+
+Die meisten Unterschiede liegen am Anfang (WP 21):
+
+- In 111 Fällen beginnt die Redaktion einen Satz früher, meist mit „Wir kommen zur Abstimmung über die Beschlussempfehlung … zu dem Antrag … mit dem Titel …“ vor „Der Ausschuss empfiehlt …“.
+- 35 gespeicherte Texte beginnen mit „und Schlussabstimmung.“, ein abgeschnittenes „Dritte Beratung und Schlussabstimmung.“.
+- 6 hängen „Damit entfällt nach unserer Geschäftsordnung die weitere Beratung.“ an.
+
+Die abweichenden Fälle stehen in `out/beschlusstext-wpN.csv`. Damit lässt sich die Regel nachschärfen. Später können abgenommene Texte in Stufe 2 als Beispiele im Prompt dienen.
 
 ## Grenzen
 
