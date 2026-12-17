@@ -17,7 +17,12 @@ type VoteResults = {
 };
 type NamedPoll = { webId: string; setAt: string; importedAt?: string | null; swap?: boolean | null };
 export type MockProcedure = Omit<(typeof fixtures)[number], 'customData'> & {
-  customData: { voteResults: VoteResults; namedPoll?: NamedPoll | null; clearedVoteDates?: string[] };
+  customData: {
+    voteResults: VoteResults;
+    namedPoll?: NamedPoll | null;
+    clearedVoteDates?: string[];
+    namedVoteRemovedAt?: string | null;
+  };
 };
 
 // from the API resolver: seats per party, used to fill in the main vote
@@ -182,7 +187,12 @@ export const setNamedPoll = ({ procedureId, webId }: { procedureId: string; webI
   }
   const owner = procedures.find((p) => p.procedureId !== procedureId && p.customData.namedPoll?.webId === id);
   if (owner) throw new Error(`Abstimmung ${id} ist schon Vorgang ${owner.procedureId} zugeordnet`);
-  procedure.customData = { ...procedure.customData, namedPoll: { webId: id, setAt: new Date().toISOString() } };
+  procedure.customData = {
+    ...procedure.customData,
+    namedPoll: { webId: id, setAt: new Date().toISOString() },
+    // like the API: an assigned poll lifts a removed named vote
+    namedVoteRemovedAt: null,
+  };
   procedure.namedVote = true;
   return procedure;
 };
@@ -208,5 +218,29 @@ export const restoreVoteDate = ({ procedureId }: { procedureId: string }) => {
   }
   procedure.voteDate = cleared.pop()!;
   procedure.customData = { ...procedure.customData, clearedVoteDates: cleared };
+  return procedure;
+};
+
+// like the API: an editor marks a procedure as no named vote; an assigned poll has to go first
+export const removeNamedVote = ({ procedureId }: { procedureId: string }) => {
+  const procedure = getProcedure(procedureId);
+  if (!procedure) throw new Error(`Vorgang ${procedureId} nicht gefunden`);
+  const webId = procedure.customData.namedPoll?.webId;
+  if (webId) {
+    throw new Error(`Vorgang ${procedureId} ist Abstimmung ${webId} zugeordnet. Bitte zuerst die Zuordnung entfernen.`);
+  }
+  if (!procedure.customData.namedVoteRemovedAt) {
+    procedure.customData = { ...procedure.customData, namedVoteRemovedAt: new Date().toISOString() };
+  }
+  procedure.namedVote = false;
+  return procedure;
+};
+
+export const restoreNamedVote = ({ procedureId }: { procedureId: string }) => {
+  const procedure = getProcedure(procedureId);
+  if (!procedure) throw new Error(`Vorgang ${procedureId} nicht gefunden`);
+  procedure.customData = { ...procedure.customData, namedVoteRemovedAt: null };
+  // back to what the procedure history says
+  procedure.namedVote = fixtures.find((f) => f.procedureId === procedureId)?.namedVote ?? false;
   return procedure;
 };

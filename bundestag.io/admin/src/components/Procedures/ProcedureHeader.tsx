@@ -1,9 +1,10 @@
 import React from 'react';
-import { CalendarClock, ExternalLink, FileText, IdCard, ScrollText } from 'lucide-react';
+import { CalendarClock, ExternalLink, FileText, ScrollText } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { daysSince, formatDate, hasVoteData } from './todo';
+import { NamedVoteControl } from './NamedVoteControl';
 import { VoteDateControl } from './VoteDateControl';
 
 export type Document = { type?: string | null; editor?: string | null; number?: string | null; url?: string | null };
@@ -19,11 +20,15 @@ type Props = {
   customData?: {
     voteResults?: { yes?: number | null; no?: number | null; abstination?: number | null } | null;
     clearedVoteDates?: (string | null)[] | null;
+    namedPoll?: { webId?: string | null } | null;
+    namedVoteRemovedAt?: string | null;
   } | null;
   importantDocuments?: Document[] | null;
   plenaryProtocols: ProtocolEntry[];
   /** called after the vote date was removed or put back */
   onVoteDateChange?: () => void;
+  /** called after the named vote badge was removed or put back */
+  onNamedVoteChange?: () => void;
 };
 
 const VoteDate: React.FC<{ voteDate?: string | null; entered: boolean }> = ({ voteDate, entered }) => {
@@ -80,6 +85,7 @@ export const ProcedureHeader: React.FC<Props> = ({
   importantDocuments,
   plenaryProtocols,
   onVoteDateChange,
+  onNamedVoteChange,
 }) => {
   const entered = hasVoteData({ procedureId, title: '', namedVote, customData });
   const documents = importantDocuments ?? [];
@@ -94,12 +100,13 @@ export const ProcedureHeader: React.FC<Props> = ({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant={status.variant}>{status.label}</Badge>
-        {namedVote && (
-          <Badge variant="secondary">
-            <IdCard />
-            namentliche Abstimmung
-          </Badge>
-        )}
+        <NamedVoteControl
+          procedureId={procedureId}
+          namedVote={namedVote}
+          webId={customData?.namedPoll?.webId}
+          namedVoteRemovedAt={customData?.namedVoteRemovedAt}
+          onChange={onNamedVoteChange}
+        />
       </div>
 
       <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3 lg:grid-cols-5">

@@ -64,6 +64,11 @@ export interface IProcedure extends MDocument, SchemaTimestampsConfig {
      * vote date at least one day after all of them; undo puts back the latest one.
      */
     clearedVoteDates?: Date[] | null;
+    /**
+     * Set when an editor marked the procedure as no named vote although DIP lists one, e.g. for a
+     * named vote that found the Bundestag without quorum. Assigning a named poll lifts it.
+     */
+    namedVoteRemovedAt?: Date | null;
   };
 }
 
@@ -172,6 +177,7 @@ const ProcedureSchema = new Schema(
         swap: { type: Boolean, es_indexed: false },
       },
       clearedVoteDates: { type: [Date], default: undefined, es_indexed: false },
+      namedVoteRemovedAt: { type: Date, es_indexed: false },
     },
   },
   { timestamps: true },
