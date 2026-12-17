@@ -17,7 +17,9 @@ App einschaltet, und löscht es beim Ausschalten wieder (API: `addToken`, `remov
 | Top 100 (`top100`) | `queue-pushs-vote-top-100` | außerhalb der Sitzungswoche einmal am Tag |
 
 Alle Arten verlangen `notificationSettings.enabled` und den jeweiligen Schalter. Neue Geräte haben
-alles ausgeschaltet.
+alles ausgeschaltet. Die beiden Abstimm-Erinnerungen gehen nur an Geräte mit verifizierter Nummer
+und nie zu einem Vorgang, über den dort schon abgestimmt wurde. Das Ergebnis geht je Vorgang und
+Token nur einmal raus, auch wenn sich das Ergebnis später noch ändert.
 
 ## Was verschickt wird
 
@@ -28,6 +30,8 @@ alles ausgeschaltet.
   bei FCM als JSON-Text. Android nutzt den Kanal `default`, den die App anlegt.
 - Titel und Text laufen über Apple bzw. Google. Deshalb hat das Ergebnis für alle denselben Titel
   („Offizielles Ergebnis zur Abstimmung“), ob jemand abgestimmt hat oder nicht.
+- Die Abstimm-Erinnerungen nennen einen Vorgang, über den das Gerät noch nicht abgestimmt hat.
+  Apple bzw. Google können daraus ablesen, dass dort (noch) keine Stimme abgegeben wurde.
 
 ## Tokens
 
@@ -47,8 +51,9 @@ alles ausgeschaltet.
   der Job. Ein Rückstau, etwa nach einer Pause, geht also nie gesammelt raus.
 - Ein TTL-Index löscht jeden Eintrag 35 Tage nach seinem Zeitpunkt. So lange brauchen die Jobs die
   Einträge, um denselben Vorgang nicht zu wiederholen (Abstimmen: eine Woche, Top 100: ein Monat).
-- `cleanup-push-queue` löscht verschickte Sitzungswochen- und Ergebnis-Einträge sofort und
-  unverschickte Einträge nach einem Tag.
+- `cleanup-push-queue` löscht verschickte Sitzungswochen-Einträge sofort und unverschickte Einträge
+  nach einem Tag. Verschickte Ergebnis-Einträge bleiben bis zum TTL, damit dasselbe Ergebnis nicht
+  noch einmal rausgeht.
 
 ## Konfiguration
 
@@ -69,19 +74,30 @@ Fehlt die Konfiguration für einen Anbieter, schlagen dessen Pushes mit `apns/no
 
 ## Neustart
 
-Push war bis März 2025 Opt-out und ist seitdem abgeschaltet. Vor dem Neustart:
+Push war bis März 2025 Opt-out und ist seitdem abgeschaltet. Die Reihenfolge ist wichtig: Bis die
+neue API läuft, speichert die alte jedes Token, das eine alte App-Version schickt, und legt neue
+Geräte mit eingeschaltetem Push an.
 
-1. **Daten zurücksetzen**, bevor die neue App-Version Tokens anmelden kann. Das Skript löscht alle
-   alten Tokens, die ganze Warteschlange und alle Schalter und Glocken:
+1. **API** mit `addToken`/`removeToken` ausrollen. Ab dann nimmt sie Tokens und das Einschalten nur
+   von App-Versionen nach 1.5.13 an, und neue Geräte starten mit allem aus.
+2. **Daten zurücksetzen**, bevor die neue App-Version erscheint. Das Skript löscht alle alten Tokens
+   und die ganze Warteschlange und setzt bei allen Geräten alle Schalter und Glocken auf „aus“:
    ```sh
    mongosh "$DB_URL" --quiet --file scripts/reset-push-data.js            # nur zählen
    APPLY=1 mongosh "$DB_URL" --quiet --file scripts/reset-push-data.js    # ausführen
    ```
    Den alten Index `time_-1` auf `pushnotifications` braucht danach niemand mehr; der TTL-Index
    `time_1` entsteht beim ersten Start eines Jobs.
-2. **Secrets** für APNs und FCM anlegen (siehe oben).
-3. **API** mit `addToken`/`removeToken` ausrollen, dann die **App** veröffentlichen.
-4. **CronJobs einschalten:** `push-send-queued`, danach die Warteschlangen-Jobs.
+3. **Secrets** für APNs und FCM anlegen (siehe oben).
+4. **Images** aus diesem Stand für alle Push-Jobs ausrollen: `push-send-queued`,
+   `queue-pushs-conference-week`, `queue-pushs-vote-conference-week`, `queue-pushs-vote-top-100`,
+   `cleanup-push-queue` und `sync-procedures` (Ergebnis-Push). Die alten Images fragen die
+   20. Wahlperiode ab, löschen verschickte Erinnerungen und schicken zum Ergebnis noch einen eigenen
+   Titel an Abstimmende.
+5. **App** veröffentlichen.
+6. **CronJobs einschalten:** `push-send-queued`, danach die Warteschlangen-Jobs.
+
+Tokens, die alte Installationen mit `os: fcm` gespeichert haben, verschickt der Job nie; er löscht sie.
 
 Getestet gegen eine lokale MongoDB: alle Warteschlangen-Jobs, `cleanup-push-queue`, der Versand
 ohne Zugangsdaten (Tokens bleiben, Einträge mit `failure`) und das Skript (Probelauf, dann

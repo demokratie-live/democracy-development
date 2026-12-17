@@ -5,7 +5,9 @@
  * time, so that only devices whose users switch push on in the new app version get pushes:
  * - every stored push token (old FCM tokens, iOS tokens stored as "fcm"),
  * - the whole push queue (unsent backlog included),
- * - all notification switches and followed procedures (the bell), back to "off".
+ * - all notification switches and followed procedures (the bell), back to "off", written explicitly on
+ *   every device: a missing field would be read with the defaults of the democracy-common version the
+ *   reader uses, and older versions default to "on".
  *
  * Dry run (reads only):  mongosh "$DB_URL" --quiet --file scripts/reset-push-data.js
  * Apply:                 APPLY=1 mongosh "$DB_URL" --quiet --file scripts/reset-push-data.js
@@ -27,13 +29,14 @@ const anySwitchOn = {
 print(`devices with push tokens:         ${db.devices.countDocuments({ 'pushTokens.0': { $exists: true } })}`);
 print(`devices with a switch or a bell:  ${db.devices.countDocuments(anySwitchOn)}`);
 print(`push queue entries:               ${db.pushnotifications.countDocuments({})}`);
+print(`devices in total (all get reset):  ${db.devices.countDocuments({})}`);
 
 if (!apply) {
   print('Dry run, nothing changed. Run again with APPLY=1.');
 } else {
   const queue = db.pushnotifications.deleteMany({});
   const devices = db.devices.updateMany(
-    { $or: [{ 'pushTokens.0': { $exists: true } }, anySwitchOn.$or].flat() },
+    {},
     {
       $set: {
         pushTokens: [],

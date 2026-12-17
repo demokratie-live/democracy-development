@@ -70,14 +70,26 @@ export const queuePushsOutcome = async (procedureId: string) => {
     pushTokens: { $gt: [] },
   });
 
+  // One outcome per procedure and token: sync-procedures calls this again whenever the results
+  // change (e.g. when non-voters are filled in later). Outcome entries stay until the TTL index.
+  const alreadyQueued = new Set<string>(
+    await PushNotificationModel.distinct("token", {
+      category: PUSH_CATEGORY.OUTCOME,
+      procedureIds: procedureId,
+      token: { $in: devices.flatMap(({ pushTokens }) => pushTokens.map(({ token }) => token)) },
+    })
+  );
+
   for (const device of devices) {
+    const tokens = device.pushTokens.filter(({ token }) => !alreadyQueued.has(token));
+    if (tokens.length === 0) continue;
     await queuePushs({
       type: PUSH_TYPE.PROCEDURE,
       category: PUSH_CATEGORY.OUTCOME,
       title: "Offizielles Ergebnis zur Abstimmung",
       message: procedure.title,
       procedureIds: [procedureId],
-      tokens: device.pushTokens,
+      tokens,
     });
   }
 };

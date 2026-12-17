@@ -81,17 +81,20 @@ const start = async () => {
         device: device._id,
         verified: true,
       });
-      if (user) {
-        voted = await VoteModel.findOne({
-          procedure: procedure._id,
-          type: 'Phone',
-          voters: {
-            $elemMatch: {
-              voter: user.phone,
-            },
-          },
-        });
+      // Only verified users can vote. Without one (never verified, or the phone was verified on
+      // another device since) a reminder would be useless and could name a procedure already voted on.
+      if (!user) {
+        return false;
       }
+      voted = await VoteModel.findOne({
+        procedure: procedure._id,
+        type: 'Phone',
+        voters: {
+          $elemMatch: {
+            voter: user.phone,
+          },
+        },
+      });
       // Dont send Pushs - User has voted already
       if (voted) {
         return true;

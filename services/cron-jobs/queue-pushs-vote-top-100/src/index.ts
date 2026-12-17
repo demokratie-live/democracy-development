@@ -75,6 +75,14 @@ const start = async () => {
       pushTokens: 1,
     },
   );
+  // Only verified users can vote. Without one (never verified, or the phone was verified on another
+  // device since) a reminder would be useless and could name a procedure already voted on.
+  const verifiedDevices = new Set(
+    (
+      await UserModel.find({ device: { $in: devices.map(({ _id }) => _id) }, verified: true }, { device: 1 })
+    ).map(({ device }) => String(device)),
+  );
+  devices = devices.filter(({ _id }) => verifiedDevices.has(String(_id)));
   console.log('# DEVICES WITH RIGHT SETTINGS:', devices.length);
   if (devices.length === 0) {
     return;

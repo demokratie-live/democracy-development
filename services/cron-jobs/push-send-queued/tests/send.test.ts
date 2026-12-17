@@ -64,14 +64,27 @@ describe('errors', () => {
     expect(errorCode('token abc')).toBe('unknown');
   });
 
-  it('routes only ios tokens to APNs', () => {
+  it('routes ios tokens to APNs, android tokens to FCM and nothing else', () => {
     expect(providerFor('ios')).toBe('apns');
     expect(providerFor('android')).toBe('fcm');
-    expect(providerFor('fcm')).toBe('fcm');
+    expect(providerFor('fcm')).toBeNull();
   });
 });
 
 describe('sendQueued', () => {
+  it('never sends tokens stored by old installations and removes them', async () => {
+    const send = vi.fn(async () => undefined);
+    const { stats, marked, removed } = await run([push('1', 'old', 'fcm'), push('2', 'new', 'android')], send);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith('fcm', expect.objectContaining({ token: 'new' }));
+    expect(stats).toEqual({ sent: 1, failed: { 'legacy-token': 1 }, removedTokens: 1 });
+    expect(marked).toEqual([
+      ['1', 'legacy-token'],
+      ['2', undefined],
+    ]);
+    expect(removed).toEqual([['old']]);
+  });
+
   it('marks every push as handled and removes tokens the provider reports as gone', async () => {
     const send = vi.fn(async (_provider: string, p: Queued) => {
       if (p.token === 'dead') throw fail('Unregistered');

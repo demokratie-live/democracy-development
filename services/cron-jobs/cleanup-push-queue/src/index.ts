@@ -11,10 +11,10 @@ import { mongoConnect } from '@democracy-deutschland/democracy-common';
 /*
   This service cleanes up the democrac.pushnotifications collection:
   removes:
-  - sent: true, category CONFERENCE_WEEK | OUTCOME (optionally only after ENTRY_PERSIST_MILLISECONDS)
+  - sent: true, category CONFERENCE_WEEK (optionally only after ENTRY_PERSIST_MILLISECONDS)
   - sent: false and older than a day: a backlog is never sent (push-send-queued drops it, too)
-  Sent CONFERENCE_WEEK_VOTE and TOP100 entries stay until the TTL index removes them, because the
-  queue jobs use them to avoid repeating a procedure.
+  Sent OUTCOME, CONFERENCE_WEEK_VOTE and TOP100 entries stay until the TTL index removes them, because
+  the queue jobs use them to avoid repeating a procedure.
 */
 
 const cleanupPushQueue = async () => {
@@ -23,9 +23,7 @@ const cleanupPushQueue = async () => {
 
   const oldPushs = await PushNotificationModel.deleteMany({
     sent: true,
-    category: {
-      $in: [PUSH_CATEGORY.CONFERENCE_WEEK, PUSH_CATEGORY.OUTCOME],
-    },
+    category: PUSH_CATEGORY.CONFERENCE_WEEK,
     ...(updatedAt && { updatedAt }),
   });
 

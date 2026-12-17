@@ -14,8 +14,11 @@ type SendDeps = {
 
 type SendStats = { sent: number; failed: Record<string, number>; removedTokens: number };
 
-/** Old installations stored `fcm`; only tokens the app registered as `ios` are APNs tokens. */
-export const providerFor = (os: string): Provider => (os === 'ios' ? 'apns' : 'fcm');
+/**
+ * Only tokens the opt-in app registered (`ios`, `android`) are sent. Old installations stored `fcm`
+ * for every token, without the user having switched push on: such tokens are never used and removed.
+ */
+export const providerFor = (os: string): Provider | null => (os === 'ios' ? 'apns' : os === 'android' ? 'fcm' : null);
 
 export const sendQueued = async ({ due, send, markSent, removeTokens }: SendDeps): Promise<SendStats> => {
   const stats: SendStats = { sent: 0, failed: {}, removedTokens: 0 };
@@ -30,6 +33,12 @@ export const sendQueued = async ({ due, send, markSent, removeTokens }: SendDeps
       continue;
     }
     const provider = providerFor(push.os);
+    if (!provider) {
+      gone.add(push.token);
+      stats.failed['legacy-token'] = (stats.failed['legacy-token'] ?? 0) + 1;
+      await markSent(push.id, 'legacy-token');
+      continue;
+    }
     try {
       await send(provider, push);
       accepted[provider] = true;
