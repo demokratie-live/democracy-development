@@ -25,7 +25,7 @@ Standardziel ist `https://api.bundestag.io/`, ein anderes setzt man mit `BIO_URL
 
 ## Ergebnisse nachtragen
 
-Für die namentlichen Abstimmungen genügt es, im Admin die Abstimmung zuzuordnen.
+Die namentlichen Abstimmungen sind inzwischen im Admin zugeordnet; die Ergebnisse schreibt der nächste Lauf von import-named-polls. 286269 und 301601 fehlt danach noch das Abstimmungsdatum, das geht nur in Mongo.
 
 | Vorgang | abgestimmt am | Protokoll | Art         | Hinweis                                                             | Titel                                                                   |
 | ------- | ------------- | --------- | ----------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------- |
@@ -44,7 +44,7 @@ Für die namentlichen Abstimmungen genügt es, im Admin die Abstimmung zuzuordne
 | 307968  | 20.03.2024    | 20/159    | namentlich  | Abstimmung 907 (553/64/0)                                           | Agrardiesel (AfD)                                                       |
 | 319803  | 31.01.2025    | 20/211    | Handzeichen | angenommen (FDP, CDU/CSU dafür)                                     | Keine Blockade parlamentarischer Mehrheitsfindung über Ukraine-Hilfen   |
 
-Ergebnis eingetragen, aber mit Ja = 0, obwohl laut Protokoll mindestens die einbringende Fraktion zugestimmt hat. Sie stehen deshalb weiter in der Admin-Liste:
+Ergebnis eingetragen, aber mit Ja = 0, weshalb sie weiter in der Admin-Liste stehen. Ursache ist meist das Admin-Formular: Ändert man bei einem gespeicherten Ergebnis die Stimme einer Fraktion, bleiben deren alte Zahlen als Abweichler stehen, und die API rechnet die Fraktion auf 0. Beim Korrigieren also die Zahlen der Fraktionen auf 0 setzen. Bei 311945 und 320810 fehlt außerdem die Gruppe BSW, die der Admin für WP 20 nicht kennt.
 
 | Vorgang | abgestimmt am | Titel                                                                   |
 | ------- | ------------- | ----------------------------------------------------------------------- |
@@ -59,7 +59,7 @@ Ergebnis eingetragen, aber mit Ja = 0, obwohl laut Protokoll mindestens die einb
 
 ## Sonderfälle
 
-- **254995** wurde am 07.11.2019 abgestimmt, in der Datenbank steht der 08.11.2019. Das Skript fasst den Vorgang nicht an, denn nach dem Löschen setzt der Import nur noch spätere Daten. Wer es korrigieren will, setzt `voteDate` direkt in Mongo und dabei auch `updatedAt`, sonst übernimmt `sync-procedures` die Änderung nicht.
+- **254995** wurde am 07.11.2019 abgestimmt, in der Datenbank steht der 08.11.2019. Das Skript fasst den Vorgang nicht an, denn nach dem Löschen setzt der Import nur noch spätere Daten. Wer es korrigieren will, setzt `voteDate` direkt in Mongo; `sync-procedures` liest bei jedem Lauf alle Vorgänge und übernimmt es.
 - **240240, 304682, 312314** stehen in der Löschliste, haben aber ein Ergebnis eingetragen (399/308/0, 416/279/39, 455/197/82), obwohl nicht in der Sache abgestimmt wurde. Das Skript entfernt nur das Datum; die Ergebnisse sollten im Admin entfernt werden.
 - **312306** (Strom- und Energiesteuerrecht): Bei der namentlichen Schlussabstimmung am 18.10.2024 wurde die Beschlussunfähigkeit festgestellt, also gab es keinen Beschluss. Steht in der Löschliste.
 - **Zusammengeführte Entwürfe** (284990/285168 Impfpflicht, 288705/288769 Suizidhilfe): Das Datum stimmt, weil der zusammengeführte Entwurf an dem Tag abgestimmt wurde. Unverändert.
