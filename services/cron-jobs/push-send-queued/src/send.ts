@@ -10,6 +10,11 @@ type SendDeps = {
   markSent: (id: string, failure?: string) => Promise<void>;
   /** Removes the tokens from all devices and drops every queue entry for them. */
   removeTokens: (tokens: string[]) => Promise<void>;
+  /**
+   * Removes only these token/platform pairs. The same iOS token may be registered again as `ios`
+   * after an update; that registration stays.
+   */
+  removeLegacy: (entries: Array<{ token: string; os: string }>) => Promise<void>;
 };
 
 type SendStats = { sent: number; failed: Record<string, number>; removedTokens: number };
@@ -20,10 +25,11 @@ type SendStats = { sent: number; failed: Record<string, number>; removedTokens: 
  */
 export const providerFor = (os: string): Provider | null => (os === 'ios' ? 'apns' : os === 'android' ? 'fcm' : null);
 
-export const sendQueued = async ({ due, send, markSent, removeTokens }: SendDeps): Promise<SendStats> => {
+export const sendQueued = async ({ due, send, markSent, removeTokens, removeLegacy }: SendDeps): Promise<SendStats> => {
   const stats: SendStats = { sent: 0, failed: {}, removedTokens: 0 };
   const accepted: Record<Provider, boolean> = { apns: false, fcm: false };
   const gone = new Set<string>();
+  const legacy = new Map<string, { token: string; os: string }>();
   const suspect = new Map<string, Provider>();
 
   for (const push of await due()) {
@@ -34,7 +40,7 @@ export const sendQueued = async ({ due, send, markSent, removeTokens }: SendDeps
     }
     const provider = providerFor(push.os);
     if (!provider) {
-      gone.add(push.token);
+      legacy.set(`${push.os}:${push.token}`, { token: push.token, os: push.os });
       stats.failed['legacy-token'] = (stats.failed['legacy-token'] ?? 0) + 1;
       await markSent(push.id, 'legacy-token');
       continue;
@@ -62,7 +68,10 @@ export const sendQueued = async ({ due, send, markSent, removeTokens }: SendDeps
   }
   if (gone.size > 0) {
     await removeTokens([...gone]);
-    stats.removedTokens = gone.size;
   }
+  if (legacy.size > 0) {
+    await removeLegacy([...legacy.values()]);
+  }
+  stats.removedTokens = gone.size + legacy.size;
   return stats;
 };

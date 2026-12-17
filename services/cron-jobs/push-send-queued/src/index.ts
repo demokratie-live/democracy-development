@@ -96,6 +96,15 @@ const start = async () => {
       );
       await PushNotificationModel.deleteMany({ token: { $in: tokens } });
     },
+    removeLegacy: async (entries) => {
+      for (const { token, os } of entries) {
+        await DeviceModel.updateMany(
+          { pushTokens: { $elemMatch: { token, os } } },
+          { $pull: { pushTokens: { token, os } } },
+        );
+        await PushNotificationModel.deleteMany({ token, os });
+      }
+    },
   });
 
   // Counts and error codes only: no tokens, no titles.

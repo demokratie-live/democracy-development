@@ -30,11 +30,15 @@ print(`devices with push tokens:         ${db.devices.countDocuments({ 'pushToke
 print(`devices with a switch or a bell:  ${db.devices.countDocuments(anySwitchOn)}`);
 print(`push queue entries:               ${db.pushnotifications.countDocuments({})}`);
 print(`devices in total (all get reset):  ${db.devices.countDocuments({})}`);
+// Such devices would make the dotted $set below fail; they get an empty object first.
+const brokenSettings = { notificationSettings: { $exists: true, $not: { $type: 'object' } } };
+print(`devices with broken settings:      ${db.devices.countDocuments(brokenSettings)}`);
 
 if (!apply) {
   print('Dry run, nothing changed. Run again with APPLY=1.');
 } else {
   const queue = db.pushnotifications.deleteMany({});
+  db.devices.updateMany(brokenSettings, { $set: { notificationSettings: {} } });
   const devices = db.devices.updateMany(
     {},
     {
@@ -52,4 +56,11 @@ if (!apply) {
     },
   );
   print(`deleted queue entries: ${queue.deletedCount}, reset devices: ${devices.modifiedCount}`);
+  const left = db.devices.countDocuments({ $or: [{ 'pushTokens.0': { $exists: true } }, anySwitchOn.$or].flat() });
+  const queued = db.pushnotifications.countDocuments({});
+  if (left > 0 || queued > 0) {
+    print(`NOT DONE: ${left} devices still have a token or a switch, ${queued} queue entries. Run again.`);
+    process.exit(1);
+  }
+  print('Check passed: no tokens, no switches, empty queue.');
 }

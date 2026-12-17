@@ -18,6 +18,7 @@ const fail = (code: string) => Object.assign(new Error(code), { code });
 const run = (queue: Queued[], send: (provider: string, p: Queued) => Promise<void>) => {
   const marked: Array<[string, string | undefined]> = [];
   const removed: string[][] = [];
+  const removedLegacy: Array<Array<{ token: string; os: string }>> = [];
   const stats = sendQueued({
     due: async () => queue,
     send: send as never,
@@ -27,8 +28,11 @@ const run = (queue: Queued[], send: (provider: string, p: Queued) => Promise<voi
     removeTokens: async (tokens) => {
       removed.push(tokens);
     },
+    removeLegacy: async (entries) => {
+      removedLegacy.push(entries);
+    },
   });
-  return stats.then((s) => ({ stats: s, marked, removed }));
+  return stats.then((s) => ({ stats: s, marked, removed, removedLegacy }));
 };
 
 describe('payload', () => {
@@ -72,17 +76,24 @@ describe('errors', () => {
 });
 
 describe('sendQueued', () => {
-  it('never sends tokens stored by old installations and removes them', async () => {
+  it('never sends tokens stored by old installations and removes only those entries', async () => {
     const send = vi.fn(async () => undefined);
-    const { stats, marked, removed } = await run([push('1', 'old', 'fcm'), push('2', 'new', 'android')], send);
-    expect(send).toHaveBeenCalledTimes(1);
+    // The same iOS token, once stored by an old installation as `fcm`, once registered again as `ios`
+    const { stats, marked, removed, removedLegacy } = await run(
+      [push('1', 'same', 'fcm'), push('2', 'same', 'ios'), push('3', 'new', 'android')],
+      send,
+    );
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenCalledWith('apns', expect.objectContaining({ token: 'same', os: 'ios' }));
     expect(send).toHaveBeenCalledWith('fcm', expect.objectContaining({ token: 'new' }));
-    expect(stats).toEqual({ sent: 1, failed: { 'legacy-token': 1 }, removedTokens: 1 });
+    expect(stats).toEqual({ sent: 2, failed: { 'legacy-token': 1 }, removedTokens: 1 });
     expect(marked).toEqual([
       ['1', 'legacy-token'],
       ['2', undefined],
+      ['3', undefined],
     ]);
-    expect(removed).toEqual([['old']]);
+    expect(removed).toEqual([]);
+    expect(removedLegacy).toEqual([[{ token: 'same', os: 'fcm' }]]);
   });
 
   it('marks every push as handled and removes tokens the provider reports as gone', async () => {
