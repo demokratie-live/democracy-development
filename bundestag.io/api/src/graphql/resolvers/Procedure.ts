@@ -638,7 +638,10 @@ const ProcedureResolvers: Resolvers = {
                 PROCEDURE_DEFINITIONS.HISTORY.DECISION.TYPE.NAMENTLICHE_ABSTIMMUNG &&
               decision.tenor.search(
                 PROCEDURE_DEFINITIONS.HISTORY.DECISION.TENOR.FIND_AENDERUNGSANTRAG,
-              ) === -1
+              ) === -1 &&
+              // a named vote that found the Bundestag without quorum decided nothing; the
+              // procedure is decided later, usually by show of hands
+              !decision.tenor.includes('Beschlussunfähigkeit')
             ) {
               return true;
             }
