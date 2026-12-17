@@ -53,6 +53,25 @@ const deputiesNumber = {
   },
 };
 
+type EnteredVoteResults = {
+  yes?: number | null;
+  no?: number | null;
+  abstination?: number | null;
+  notVoted?: number | null;
+  partyVotes?: unknown[] | null;
+};
+
+// an entered result has counts or party votes; an empty voteResults object is no result
+const hasVoteResults = (voteResults?: EnteredVoteResults | null) =>
+  Boolean(
+    voteResults &&
+      (voteResults.yes ||
+        voteResults.no ||
+        voteResults.abstination ||
+        voteResults.notVoted ||
+        voteResults.partyVotes?.length),
+  );
+
 const ProcedureResolvers: Resolvers = {
   Query: {
     procedures: async (
@@ -615,6 +634,45 @@ const ProcedureResolvers: Resolvers = {
           `Vorgang ${procedureId} hat inzwischen ein Abstimmungsdatum; die gelöschten bleiben gelöscht`,
         );
       }
+      return ProcedureModel.findOne({ procedureId });
+    },
+    removeProcedureVoteResults: async (
+      _parent,
+      { procedureId },
+      { ProcedureModel, NamedPollModel },
+    ) => {
+      const procedure = await ProcedureModel.findOne({ procedureId });
+      if (!procedure) {
+        throw new Error(`Vorgang ${procedureId} nicht gefunden`);
+      }
+      // the named poll import would write a removed result again with its next run
+      const pollId =
+        procedure.customData?.namedPoll?.webId ??
+        (await NamedPollModel.findOne({ procedureId }))?.webId;
+      if (pollId) {
+        throw new Error(
+          `Das Ergebnis von Vorgang ${procedureId} kommt aus der namentlichen Abstimmung ${pollId} und lässt sich hier nicht entfernen.`,
+        );
+      }
+      const voteResults = procedure.customData?.voteResults;
+      if (!hasVoteResults(voteResults)) {
+        throw new Error(`Vorgang ${procedureId} hat kein Ergebnis`);
+      }
+      const removedAt = new Date();
+      await ProcedureModel.updateOne(
+        { procedureId },
+        {
+          $unset: { 'customData.voteResults': 1 },
+          $set: { 'customData.voteResultsRemovedAt': removedAt },
+          // plain copy of the subdocument, kept to put a result back by hand after a mistake
+          $push: {
+            'customData.removedVoteResults': {
+              ...JSON.parse(JSON.stringify(voteResults)),
+              removedAt,
+            },
+          },
+        },
+      );
       return ProcedureModel.findOne({ procedureId });
     },
   },

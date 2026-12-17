@@ -1,0 +1,30 @@
+[
+  {
+    "procedureId": "330036",
+    "title": "Landwirtschaft und Ernährung zukunftsfähig gestalten",
+    "plenarprotokoll": "21/52",
+    "entered": { "yes": 479, "no": 149, "abstination": 0 },
+    "reason": "Am 14.01.2026 wurde nur über die Überweisung abgestimmt (gegen den Wunsch der Grünen nach Sofortabstimmung); der Vorgang ist überwiesen."
+  },
+  {
+    "procedureId": "240240",
+    "title": "Freihandelsabkommen mit Singapur fair nachverhandeln - Investitionsschutzabkommen ablehnen",
+    "plenarprotokoll": "19/55",
+    "entered": { "yes": 399, "no": 308, "abstination": 0 },
+    "reason": "Nur Überweisung an den Ausschuss, keine Sachabstimmung; mit der Wahlperiode erledigt."
+  },
+  {
+    "procedureId": "304682",
+    "title": "Gesetz zur Einführung einer Kindergrundsicherung",
+    "plenarprotokoll": "20/147",
+    "entered": { "yes": 416, "no": 279, "abstination": 39 },
+    "reason": "Nur Überweisungen im vereinfachten Verfahren, keine Sachabstimmung; mit der Wahlperiode erledigt."
+  },
+  {
+    "procedureId": "312314",
+    "title": "Gesetz zur Einführung einer elektronischen Präsenzbeurkundung",
+    "plenarprotokoll": "20/199",
+    "entered": { "yes": 455, "no": 197, "abstination": 82 },
+    "reason": "Keine Abstimmung im Plenarprotokoll dieses Tages; mit der Wahlperiode erledigt."
+  }
+]

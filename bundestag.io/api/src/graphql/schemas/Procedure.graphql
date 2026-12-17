@@ -49,6 +49,8 @@ type ProcedureCustomData {
   namedPoll: ProcedureNamedPoll
   "Vote dates removed by hand as wrong; the import only sets a vote date at least one day after all of them."
   clearedVoteDates: [Date]
+  "Last time an editor removed a wrong result; the app drops its result too while none is entered."
+  voteResultsRemovedAt: Date
 }
 
 """
@@ -194,5 +196,7 @@ type Mutation {
   clearProcedureVoteDate(procedureId: String!): Procedure @auth(requires: BACKEND)
   "Puts the latest removed vote date back, only while the procedure has none; earlier ones stay blocked."
   restoreProcedureVoteDate(procedureId: String!): Procedure @auth(requires: BACKEND)
+  "Removes a wrongly entered result of a vote by show of hands; sync-procedures removes it in the app too. Not for results from a named poll."
+  removeProcedureVoteResults(procedureId: String!): Procedure @auth(requires: BACKEND)
   scrapeProcedures(key: String!): Boolean
 }

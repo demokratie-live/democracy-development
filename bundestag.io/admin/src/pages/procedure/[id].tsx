@@ -11,6 +11,8 @@ import { lastListHref, LIST_PATH } from '../../components/Procedures/listHref';
 import { ProcedureHeader, type ProtocolEntry } from '../../components/Procedures/ProcedureHeader';
 import VoteResultsForm from '../../components/Procedures/VoteResultsForm';
 import { VoteResultsFormNamedPoll } from '../../components/Procedures/VoteResultsFormNamedPoll';
+import { RemoveVoteResults } from '../../components/Procedures/RemoveVoteResults';
+import { hasVoteData } from '../../components/Procedures/todo';
 import { NamedPollAssignment } from '../../components/Procedures/NamedPollAssignment';
 import { VoteResultTextHelper } from '../../components/Procedures/VoteResultTextHelper';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -95,9 +97,19 @@ const Procedure: React.FC = () => {
       />
 
       <section aria-labelledby="result-heading" className="mt-8 border-t pt-6">
-        <h2 id="result-heading" className="mb-4 text-lg font-semibold">
-          Ergebnis
-        </h2>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <h2 id="result-heading" className="text-lg font-semibold">
+            Ergebnis
+          </h2>
+          {!namedVote && (
+            <RemoveVoteResults
+              procedureId={procedureId}
+              entered={hasVoteData({ procedureId, title, namedVote, customData })}
+              removedAt={customData?.voteResultsRemovedAt}
+              onChange={() => refetch()}
+            />
+          )}
+        </div>
         {namedVote ? (
           <VoteResultsFormNamedPoll
             data={customData.voteResults}
@@ -106,7 +118,9 @@ const Procedure: React.FC = () => {
           />
         ) : (
           <VoteResultsForm
-            data={customData.voteResults}
+            // a removed result empties the form
+            key={customData?.voteResultsRemovedAt ?? 'form'}
+            data={customData?.voteResults ?? { partyVotes: [] }}
             type={type}
             procedureId={procedureId}
             period={period}

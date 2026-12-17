@@ -17,7 +17,12 @@ type VoteResults = {
 };
 type NamedPoll = { webId: string; setAt: string; importedAt?: string | null; swap?: boolean | null };
 export type MockProcedure = Omit<(typeof fixtures)[number], 'customData'> & {
-  customData: { voteResults: VoteResults; namedPoll?: NamedPoll | null; clearedVoteDates?: string[] };
+  customData: {
+    voteResults?: VoteResults | null;
+    namedPoll?: NamedPoll | null;
+    clearedVoteDates?: string[];
+    voteResultsRemovedAt?: string | null;
+  };
 };
 
 // from the API resolver: seats per party, used to fill in the main vote
@@ -145,7 +150,7 @@ export const saveNamedPollCustomData = ({
     };
     return procedure;
   }
-  procedure.customData.voteResults.votingRecommendation = toggleDecision;
+  procedure.customData.voteResults = { ...procedure.customData.voteResults, votingRecommendation: toggleDecision };
   return procedure;
 };
 
@@ -208,5 +213,20 @@ export const restoreVoteDate = ({ procedureId }: { procedureId: string }) => {
   }
   procedure.voteDate = cleared.pop()!;
   procedure.customData = { ...procedure.customData, clearedVoteDates: cleared };
+  return procedure;
+};
+
+// like the API: only results entered by hand; results of named polls come from the import
+export const removeVoteResults = ({ procedureId }: { procedureId: string }) => {
+  const procedure = getProcedure(procedureId);
+  if (!procedure) throw new Error(`Vorgang ${procedureId} nicht gefunden`);
+  if (procedure.customData.namedPoll?.webId) {
+    throw new Error(
+      `Das Ergebnis von Vorgang ${procedureId} kommt aus der namentlichen Abstimmung ${procedure.customData.namedPoll.webId} und lässt sich hier nicht entfernen.`,
+    );
+  }
+  const { yes, no, abstination, partyVotes } = procedure.customData.voteResults ?? {};
+  if (!yes && !no && !abstination && !partyVotes?.length) throw new Error(`Vorgang ${procedureId} hat kein Ergebnis`);
+  procedure.customData = { ...procedure.customData, voteResults: null, voteResultsRemovedAt: new Date().toISOString() };
   return procedure;
 };
