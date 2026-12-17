@@ -12,6 +12,7 @@ import {
   VoteModel,
   PushNotificationModel,
   mongoConnect,
+  getCurrentPeriod,
 } from '@democracy-deutschland/democracy-common';
 
 import { filterSeries, reduce } from 'p-iteration';
@@ -42,8 +43,13 @@ const start = async () => {
   }
 
   // find ConferenceWeek procedures not voted
+  const period = await getCurrentPeriod();
+  if (!period) {
+    await setCronSuccess({ name: CRON_NAME, successStartDate: startDate });
+    return;
+  }
   const conferenceWeekProcedures = await ProcedureModel.find({
-    period: 20,
+    period,
     $or: [
       {
         $and: [{ voteDate: { $gte: new Date() } }, { $or: [{ voteEnd: { $exists: false } }, { voteEnd: undefined }] }],
@@ -75,17 +81,20 @@ const start = async () => {
         device: device._id,
         verified: true,
       });
-      if (user) {
-        voted = await VoteModel.findOne({
-          procedure: procedure._id,
-          type: 'Phone',
-          voters: {
-            $elemMatch: {
-              voter: user.phone,
-            },
-          },
-        });
+      // Only verified users can vote. Without one (never verified, or the phone was verified on
+      // another device since) a reminder would be useless and could name a procedure already voted on.
+      if (!user) {
+        return false;
       }
+      voted = await VoteModel.findOne({
+        procedure: procedure._id,
+        type: 'Phone',
+        voters: {
+          $elemMatch: {
+            voter: user.phone,
+          },
+        },
+      });
       // Dont send Pushs - User has voted already
       if (voted) {
         return true;
@@ -144,7 +153,6 @@ const start = async () => {
 
 (async () => {
   console.info('START');
-  console.info('process.env', process.env.DB_URL);
   if (!process.env.DB_URL) {
     throw new Error('you have to set environment variable: DB_URL');
   }

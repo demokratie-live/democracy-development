@@ -11,9 +11,10 @@ import { mongoConnect } from '@democracy-deutschland/democracy-common';
 /*
   This service cleanes up the democrac.pushnotifications collection:
   removes:
-  - sent: true
-  - updatedAt: lt: 7d
-  - cagegory: CONFERENCE_WEEK | CONFERENCE_WEEK_VOTE | OUTCOME
+  - sent: true, category CONFERENCE_WEEK (optionally only after ENTRY_PERSIST_MILLISECONDS)
+  - sent: false and older than a day: a backlog is never sent (push-send-queued drops it, too)
+  Sent OUTCOME, CONFERENCE_WEEK_VOTE and TOP100 entries stay until the TTL index removes them, because
+  the queue jobs use them to avoid repeating a procedure.
 */
 
 const cleanupPushQueue = async () => {
@@ -22,13 +23,18 @@ const cleanupPushQueue = async () => {
 
   const oldPushs = await PushNotificationModel.deleteMany({
     sent: true,
-    category: {
-      $in: [PUSH_CATEGORY.CONFERENCE_WEEK, PUSH_CATEGORY.CONFERENCE_WEEK_VOTE, PUSH_CATEGORY.OUTCOME],
-    },
+    category: PUSH_CATEGORY.CONFERENCE_WEEK,
     ...(updatedAt && { updatedAt }),
   });
 
   console.log(`deleted sent entries: ${oldPushs.deletedCount}`);
+
+  const stale = await PushNotificationModel.deleteMany({
+    sent: false,
+    time: { $lt: new Date(Date.now() - 24 * 3600 * 1000) },
+  });
+
+  console.log(`deleted unsent entries older than a day: ${stale.deletedCount}`);
 };
 
 const cleanupDuplicateTop100 = async () => {
@@ -172,13 +178,8 @@ const removeDuplicateTokens = async () => {
       }
       process.stdout.write('.');
     }
-
-    /** Remove tokens from old devices */
-    devices.pop();
-    for (const device of devices) {
-      device.pushTokens.filter(({ token }) => token !== duplicateToken._id);
-      await device.save();
-    }
+    // A token on several devices is not resolved here: the API keeps a token only on the device
+    // that registered it last (addToken), which a guess by device age cannot know.
   }
 
   process.stdout.write('\n');

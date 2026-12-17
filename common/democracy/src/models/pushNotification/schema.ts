@@ -59,7 +59,10 @@ const PushNotificationSchema = createSchema(
 
 PushNotificationSchema.index({ category: -1 }, { background: true });
 PushNotificationSchema.index({ token: -1 }, { background: true });
-PushNotificationSchema.index({ time: -1 }, { background: true });
+// Queue entries are only kept as long as the jobs need them to avoid repeats (vote reminders: one
+// week, top 100: one month). After that MongoDB deletes them, sent or not.
+const PUSH_RETENTION_SECONDS = 35 * 24 * 3600;
+PushNotificationSchema.index({ time: 1 }, { background: true, expireAfterSeconds: PUSH_RETENTION_SECONDS });
 PushNotificationSchema.index({ sent: -1 }, { background: true });
 PushNotificationSchema.index({ os: -1 }, { background: true });
 

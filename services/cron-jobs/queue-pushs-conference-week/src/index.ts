@@ -48,6 +48,7 @@ const start = async () => {
       {
         'notificationSettings.enabled': true,
         'notificationSettings.conferenceWeekPushs': true,
+        pushTokens: { $gt: [] },
       },
       { pushTokens: 1 },
       { skip, limit },
@@ -91,7 +92,6 @@ const start = async () => {
 
 (async () => {
   console.info('START');
-  console.info('process.env', process.env.DB_URL);
   if (!process.env.DB_URL) {
     throw new Error('you have to set environment variable: DB_URL');
   }

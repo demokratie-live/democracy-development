@@ -1,9 +1,7 @@
 import {
   DeviceModel,
-  UserModel,
   ProcedureModel,
   Device,
-  VoteModel,
   PushNotificationModel,
   PUSH_TYPE,
   PUSH_CATEGORY,
@@ -26,8 +24,9 @@ export const queuePushs = async ({
   tokens: Device["pushTokens"];
   time?: Date;
 }) => {
-  // Generate one push for each token
-  const docs = tokens.map(({ token, os }) => {
+  // One push per token, even if a token is listed twice
+  const unique = tokens.filter(({ token }, index) => tokens.findIndex((t) => t.token === token) === index);
+  const docs = unique.map(({ token, os }) => {
     return {
       type,
       category,
@@ -47,15 +46,12 @@ export const queuePushs = async ({
 
 export const queuePushsOutcome = async (procedureId: string) => {
   /*
-  Offizielles Ergebnis zu Deiner Abstimmung
-  Lorem Ipsum Titel
-  (Glocke, nicht limitiert, abgestimmt, alle)
-  */
-
-  /*
   Offizielles Ergebnis zur Abstimmung
   Lorem Ipsum Titel
-  (Glocke, nicht limitiert, nicht abgestimmt, alle)
+  (Glocke, nicht limitiert, alle)
+
+  One title for everyone: the push passes through Apple and Google, and a separate title for
+  "Deiner Abstimmung" would tell them who voted.
   */
 
   // find procedure
@@ -74,41 +70,26 @@ export const queuePushsOutcome = async (procedureId: string) => {
     pushTokens: { $gt: [] },
   });
 
-  // loop through the devices and send Pushs
-  for (let i = 0; i < devices.length; i += 1) {
-    const device = devices[i];
-    // Dont continue if we have no push tokens
-    let voted = null;
-    // Check if device is associcated with a vote on the procedure
-    // eslint-disable-next-line no-await-in-loop
-    const user = await UserModel.findOne({
-      device: device._id,
-      verified: true,
-    });
-    if (user) {
-      // eslint-disable-next-line no-await-in-loop
-      voted = await VoteModel.findOne({
-        procedure: procedure._id,
-        type: "Phone",
-        voters: {
-          $elemMatch: {
-            voter: user.phone,
-          },
-        },
-      });
-    }
+  // One outcome per procedure and token: sync-procedures calls this again whenever the results
+  // change (e.g. when non-voters are filled in later). Outcome entries stay until the TTL index.
+  const alreadyQueued = new Set<string>(
+    await PushNotificationModel.distinct("token", {
+      category: PUSH_CATEGORY.OUTCOME,
+      procedureIds: procedureId,
+      token: { $in: devices.flatMap(({ pushTokens }) => pushTokens.map(({ token }) => token)) },
+    })
+  );
 
-    const title = voted
-      ? "Offizielles Ergebnis zu Deiner Abstimmung"
-      : "Offizielles Ergebnis zur Abstimmung";
-    const message = procedure.title;
+  for (const device of devices) {
+    const tokens = device.pushTokens.filter(({ token }) => !alreadyQueued.has(token));
+    if (tokens.length === 0) continue;
     await queuePushs({
       type: PUSH_TYPE.PROCEDURE,
       category: PUSH_CATEGORY.OUTCOME,
-      title,
-      message,
+      title: "Offizielles Ergebnis zur Abstimmung",
+      message: procedure.title,
       procedureIds: [procedureId],
-      tokens: device.pushTokens,
+      tokens,
     });
   }
 };

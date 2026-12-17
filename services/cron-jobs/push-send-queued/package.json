@@ -13,19 +13,16 @@
     "lint:exports": "ts-unused-exports ./tsconfig.json --excludePathsFromReport=generated --excludePathsFromReport=resolvers --excludePathsFromReport=/schemas --excludePathsFromReport=tsup.config.ts",
     "build": "tsup-node",
     "start": "node ./build/index.js",
-    "apollo:codegen": "apollo client:codegen --target typescript --globalTypesFile=./src/__generated__/globalTypes.ts"
+    "apollo:codegen": "apollo client:codegen --target typescript --globalTypesFile=./src/__generated__/globalTypes.ts",
+    "test": "vitest run"
   },
   "dependencies": {
     "@democracy-deutschland/democracy-common": "workspace:*",
-    "apn": "^2.2.0",
-    "axios": "^1.7.2",
-    "firebase-admin": "^11.11.1",
-    "http2": "^3.3.7",
-    "node-gcm": "^1.1.4"
+    "@parse/node-apn": "^8.2.0",
+    "firebase-admin": "^11.11.1"
   },
   "devDependencies": {
     "@types/dotenv": "^8.2.0",
-    "@types/node-gcm": "^1.0.5",
     "apollo": "^2.34.0",
     "dotenv": "^16.4.5",
     "ts-node-dev": "^2.0.0",
@@ -33,6 +30,7 @@
     "tsconfig": "workspace:*",
     "tsup": "catalog:",
     "tsup-config": "workspace:*",
-    "typescript": "^5.4.5"
+    "typescript": "^5.4.5",
+    "vitest": "^3.0.8"
   }
 }
