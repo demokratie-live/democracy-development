@@ -14,6 +14,7 @@ import {
   PushNotificationModel,
   Device,
   mongoConnect,
+  getCurrentPeriod,
 } from '@democracy-deutschland/democracy-common';
 
 const start = async () => {
@@ -31,11 +32,17 @@ const start = async () => {
     alreadyInQueue = 0,
     alreadyVoted = 0;
 
+  const period = await getCurrentPeriod();
+  if (!period) {
+    await setCronSuccess({ name: CRON_NAME, successStartDate: startDate });
+    return;
+  }
+
   // Check if we have a ConferenceWeek
   const startOfWeek = moment().startOf('isoWeek').toDate(); // Should be Mo
   const endOfWeek = moment().endOf('isoWeek').toDate(); // Should be So
   const conferenceProceduresCount = await ProcedureModel.countDocuments({
-    period: 20,
+    period,
     $and: [{ voteDate: { $gte: startOfWeek } }, { voteDate: { $lte: endOfWeek } }],
   });
 
@@ -47,7 +54,7 @@ const start = async () => {
   }
 
   // find TOP100 procedures
-  const top100Procedures = await ProcedureModel.find({ period: 20 }, { _id: 1, procedureId: 1, title: 1 })
+  const top100Procedures = await ProcedureModel.find({ period }, { _id: 1, procedureId: 1, title: 1 })
     .sort({ activities: -1, lastUpdateDate: -1, title: 1 })
     .limit(100);
 

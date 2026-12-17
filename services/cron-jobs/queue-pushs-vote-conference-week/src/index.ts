@@ -12,6 +12,7 @@ import {
   VoteModel,
   PushNotificationModel,
   mongoConnect,
+  getCurrentPeriod,
 } from '@democracy-deutschland/democracy-common';
 
 import { filterSeries, reduce } from 'p-iteration';
@@ -42,8 +43,13 @@ const start = async () => {
   }
 
   // find ConferenceWeek procedures not voted
+  const period = await getCurrentPeriod();
+  if (!period) {
+    await setCronSuccess({ name: CRON_NAME, successStartDate: startDate });
+    return;
+  }
   const conferenceWeekProcedures = await ProcedureModel.find({
-    period: 20,
+    period,
     $or: [
       {
         $and: [{ voteDate: { $gte: new Date() } }, { $or: [{ voteEnd: { $exists: false } }, { voteEnd: undefined }] }],
@@ -144,7 +150,6 @@ const start = async () => {
 
 (async () => {
   console.info('START');
-  console.info('process.env', process.env.DB_URL);
   if (!process.env.DB_URL) {
     throw new Error('you have to set environment variable: DB_URL');
   }

@@ -31,12 +31,13 @@ const DeviceSchema = new Schema<Device>(
         os: String,
       },
     ],
+    // Push is opt-in: nothing is on until the user switches it on in the app.
     notificationSettings: {
-      enabled: { type: Boolean, default: true },
+      enabled: { type: Boolean, default: false },
       disableUntil: Date,
       newVote: { type: Boolean, default: false }, // TODO remove
       newPreperation: { type: Boolean, default: false }, // TODO remove
-      conferenceWeekPushs: { type: Boolean, default: true },
+      conferenceWeekPushs: { type: Boolean, default: false },
       voteConferenceWeekPushs: { type: Boolean, default: false },
       voteTOP100Pushs: { type: Boolean, default: false },
       outcomePushs: { type: Boolean, default: false },

@@ -1,4 +1,4 @@
-import { CRON_SEND_QUED_PUSHS_LIMIT } from './config';
+import { APNS, CRON_SEND_QUED_PUSHS_LIMIT, FCM, PUSH_MAX_AGE_HOURS } from './config';
 import {
   setCronStart,
   setCronSuccess,
@@ -7,93 +7,114 @@ import {
   mongoConnect,
 } from '@democracy-deutschland/democracy-common';
 import admin from 'firebase-admin';
+import apn from '@parse/node-apn';
+import { apnsPayload, fcmMessage, QueuedPush } from './payload';
+import { Provider } from './errors';
+import { Queued, sendQueued } from './send';
 
-admin.initializeApp({
-  credential: admin.credential.cert({
-    clientEmail: process.env.SERVICE_ACCOUNT_CLIENT_EMAIL,
-    privateKey: process.env.SERVICE_ACCOUNT_PRIVATE_KEY?.replace(/\\n/gm, '\n'),
-    projectId: process.env.SERVICE_ACCOUNT_PROJECT_ID,
-  }),
-});
+class SendError extends Error {
+  constructor(readonly code: string) {
+    super(code);
+  }
+}
 
-const getUnsendPushs = async (limit: number) => {
-  return PushNotificationModel.find({
-    sent: false,
-    time: { $lte: new Date() },
-  }).limit(limit);
+const fcmApp =
+  FCM.clientEmail && FCM.privateKey && FCM.projectId
+    ? admin.initializeApp({
+        credential: admin.credential.cert({
+          clientEmail: FCM.clientEmail,
+          privateKey: FCM.privateKey,
+          projectId: FCM.projectId,
+        }),
+      })
+    : null;
+
+const apnsProvider =
+  APNS.key && APNS.keyId && APNS.teamId && APNS.topic
+    ? new apn.Provider({
+        token: { key: APNS.key, keyId: APNS.keyId, teamId: APNS.teamId },
+        production: APNS.production,
+      })
+    : null;
+
+const sendApns = async (push: QueuedPush) => {
+  if (!apnsProvider || !APNS.topic) throw new SendError('apns/not-configured');
+  const note = new apn.Notification();
+  note.rawPayload = apnsPayload(push);
+  note.topic = APNS.topic;
+  note.pushType = 'alert';
+  note.priority = 10;
+  note.expiry = Math.floor(Date.now() / 1000) + 12 * 3600;
+  const { failed } = await apnsProvider.send(note, push.token);
+  if (failed.length > 0) {
+    const [failure] = failed;
+    throw new SendError(failure.response?.reason ?? (failure.status ? `apns/${failure.status}` : 'apns/network'));
+  }
 };
 
-const sendPush = async (push: Awaited<ReturnType<typeof getUnsendPushs>>[0]) => {
-  const { type, category, title, message, procedureIds, token } = push;
-
-  await admin.messaging().send({
-    token,
-    notification: {
-      title,
-      body: message,
-    },
-    data: {
-      type,
-      action: type,
-      category,
-      title,
-      message,
-      procedureId: procedureIds[0],
-    },
-    apns: {
-      payload: {
-        aps: {
-          sound: 'push.aiff',
-        },
-      },
-    },
-  });
+const sendFcm = async (push: QueuedPush) => {
+  if (!fcmApp) throw new SendError('fcm/not-configured');
+  await admin.messaging(fcmApp).send(fcmMessage(push));
 };
 
-const handleSendError = async (push: Awaited<ReturnType<typeof getUnsendPushs>>[0], error: unknown) => {
-  console.error('errorASDF', error);
-  await DeviceModel.updateMany(
-    {
-      'pushTokens.token': push.token,
-    },
-    {
-      $pull: { pushTokens: { token: push.token } },
-    },
-  );
-};
+const send = (provider: Provider, push: QueuedPush) => (provider === 'apns' ? sendApns(push) : sendFcm(push));
 
 const start = async () => {
   const CRON_NAME = 'sendQueuedPushs';
   const startDate = new Date();
   await setCronStart({ name: CRON_NAME, startDate });
 
-  // Query Database
-  const pushs = await getUnsendPushs(CRON_SEND_QUED_PUSHS_LIMIT);
+  // Never send a backlog: anything not sent within PUSH_MAX_AGE_HOURS is dropped.
+  const cutoff = new Date(Date.now() - PUSH_MAX_AGE_HOURS * 3600 * 1000);
+  const stale = await PushNotificationModel.deleteMany({ sent: false, time: { $lt: cutoff } });
 
-  let sentPushsCount = 0;
-  let sentPushsErrorCount = 0;
-  console.log(CRON_SEND_QUED_PUSHS_LIMIT, pushs);
+  const stats = await sendQueued({
+    due: async () => {
+      const docs = await PushNotificationModel.find({ sent: false, time: { $gte: cutoff, $lte: new Date() } })
+        .sort({ time: 1 })
+        .limit(CRON_SEND_QUED_PUSHS_LIMIT);
+      return docs.map(
+        (doc): Queued => ({
+          id: String(doc._id),
+          category: doc.category,
+          title: doc.title,
+          message: doc.message,
+          procedureIds: doc.procedureIds,
+          token: doc.token,
+          os: doc.os,
+        }),
+      );
+    },
+    send,
+    markSent: async (id, failure) => {
+      await PushNotificationModel.updateOne({ _id: id }, { $set: { sent: true, ...(failure && { failure }) } });
+    },
+    removeTokens: async (tokens) => {
+      await DeviceModel.updateMany(
+        { 'pushTokens.token': { $in: tokens } },
+        { $pull: { pushTokens: { token: { $in: tokens } } } },
+      );
+      await PushNotificationModel.deleteMany({ token: { $in: tokens } });
+    },
+  });
 
-  // send all pushs
-  for (const push of pushs) {
-    await sendPush(push).catch((error) => {
-      handleSendError(push, error);
-      sentPushsErrorCount++;
-    });
-    sentPushsCount++;
-    /* Set sent = true */
-    await PushNotificationModel.updateOne({ _id: push._id }, { $set: { sent: true } });
-  }
-
-  console.info(`[PUSH] Sent ${sentPushsCount} Pushs`);
-  console.info(`[PUSH] Error ${sentPushsErrorCount} Pushs`);
+  // Counts and error codes only: no tokens, no titles.
+  console.info(
+    `[PUSH] sent ${stats.sent}, dropped stale ${stale.deletedCount ?? 0}, removed tokens ${stats.removedTokens}, failed`,
+    stats.failed,
+  );
 
   await setCronSuccess({ name: CRON_NAME, successStartDate: startDate });
 };
 
 (async () => {
-  await mongoConnect();
-  console.log("outstanding push's", await PushNotificationModel.countDocuments({ sent: false }));
-  await start();
-  process.exit(0);
+  try {
+    await mongoConnect();
+    await start();
+    await apnsProvider?.shutdown();
+    process.exit(0);
+  } catch (error) {
+    console.error('[PUSH] run failed:', error instanceof Error ? error.name : 'unknown');
+    process.exit(1);
+  }
 })();
