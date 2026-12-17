@@ -107,3 +107,17 @@ export const ownCall = (text: string, mainDocs: string[], beNumber?: string, buc
   if (named.some((n) => mainDocs.includes(n))) return true;
   return !foreign.length && (!buchstabe || !letter || letter === buchstabe);
 };
+
+// nächster Gegenstand im Protokoll: bis dorthin gehört der Text noch zur gewählten Abstimmung
+const NEXT_ITEM =
+  /Der\s[^.]{0,100}?[Aa]usschuss[^.]{0,100}?empfiehlt|Buchstabe [a-z]\b|empfiehlt|Wir kommen|kommen wir|Abstimmung über|Wir stimmen|[Dd]ritte(?:n)? Beratung|Wir setzen|Tagesordnungspunkt|Zusatzpunkt|Ich rufe|Entschließungsantrag|Änderungsantrag|Überweisung|\b\d{2}\/\d{1,5}\b/;
+// nach dem Ergebnis: Abstimmung wiederholt, korrigiert oder Abweichler nachgetragen
+const REPEATED =
+  /(?:Also|Dann|frage|stimmen wir|wir stimmen)[^.?!]{0,20} noch (?:ein)?mal|noch (?:ein)?mal (?:ab\b|abstimmen|fragen)|wiederholen (?:wir )?die Abstimmung|Abstimmung (?:wird )?wiederhol|zu schnell|korrigier|Korrektur|übersehen|Wer stimmt|Wer ist (?:für|dafür)|Gegenprobe|Gegenstimme|Enthaltung|Es stimmen/i;
+/** Text nach einer Abstimmung bis zum nächsten Gegenstand (höchstens 600 Zeichen) */
+export const untilNextItem = (rest: string) => {
+  const cut = rest.search(NEXT_ITEM);
+  return cut < 0 ? rest.slice(0, 600) : rest.slice(0, cut);
+};
+/** Wurde die Abstimmung danach wiederholt, korrigiert oder um Abweichler ergänzt? */
+export const repeated = (after: string) => REPEATED.test(after);

@@ -2,7 +2,7 @@
 // ob der Aufruf zum Vorgang gehört. Protokollstellen aus WP 19 bis 21, in Klammern Wahlperiode/Sitzung.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decisionText, ownCall } from '../src/decision-text.ts';
+import { decisionText, ownCall, repeated, untilNextItem } from '../src/decision-text.ts';
 
 const VOTE =
   'Wer stimmt für diese Beschlussempfehlung? – Wer stimmt dagegen? – Wer enthält sich? – Dann ist diese Beschlussempfehlung bei Enthaltung der Fraktion Bündnis 90/Die Grünen gegen die Stimmen der Fraktionen der FDP und der Linken mit den Stimmen der übrigen Fraktionen des Hauses angenommen.';
@@ -129,4 +129,26 @@ test('Aufruf gehört zum Vorgang: eigene Vorlage genannt, sonst keine fremde Dru
     true,
   );
   assert.equal(ownCall('Dritte Beratung und Schlussabstimmung. Ich bitte diejenigen, …', ['21/319'], '21/639'), true);
+});
+
+test('Wiederholung nach dem Ergebnis wird erkannt, Floskeln nicht (19/202)', () => {
+  const after = untilNextItem(
+    ' – Okay. Also noch mal. – Ich war zu schnell. Bitte um Nachsicht! – Gut, also: Es stimmen dafür CDU/CSU, SPD, AfD und FDP. Es stimmen dagegen Bündnis 90/Die Grünen und Linke. Enthaltungen? – Keine. Die Beschlussempfehlung ist trotzdem angenommen. Der Ausschuss empfiehlt unter Buchstabe a seiner Beschlussempfehlung …',
+  );
+  assert.equal(repeated(after), true);
+  assert.equal(
+    repeated(untilNextItem(' Ich wiederhole mich: Ich bitte jetzt alle Kolleginnen und Kollegen, Platz zu nehmen.')),
+    false,
+  );
+  assert.equal(
+    repeated(untilNextItem(' Ich möchte noch mal Danke sagen an die Mitarbeiterinnen und Mitarbeiter.')),
+    false,
+  );
+  // der nächste Gegenstand zählt nicht
+  assert.equal(
+    repeated(
+      untilNextItem(' Wir stimmen nun über den Entschließungsantrag auf Drucksache 21/3346 ab. Wer stimmt dafür?'),
+    ),
+    false,
+  );
 });

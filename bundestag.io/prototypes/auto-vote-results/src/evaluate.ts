@@ -14,7 +14,7 @@ import {
   type Protocol,
 } from './protocol.ts';
 import { collectStatusItems, itemsFor, classify, type StatusDecision } from './status.ts';
-import { callOf, decisionText, docsIn, FIRST_QUESTION, ownCall } from './decision-text.ts';
+import { callOf, decisionText, docsIn, FIRST_QUESTION, ownCall, repeated, untilNextItem } from './decision-text.ts';
 import {
   splitUnits,
   parseUnit,
@@ -192,6 +192,7 @@ type Row = {
   unit?: string;
   decisionText?: string;
   enteredText?: string;
+  after?: string;
   parsed?: Parsed;
   votes?: Votes;
   checks?: Record<string, boolean>;
@@ -268,6 +269,17 @@ for (const p of procedures) {
     return '';
   })();
   row.decisionText = decisionText(unit.text, { before, beNumber: d.beNumber, docs });
+  // Text nach der Einheit bis zum nächsten Gegenstand
+  const after = (() => {
+    for (const e of excerpts) {
+      const t = normalize(e.text);
+      const i = t.indexOf(unit.text);
+      if (i < 0) continue;
+      return untilNextItem(t.slice(i + unit.text.length));
+    }
+    return '';
+  })();
+  row.after = after || undefined;
   row.enteredText = p.customData?.voteResults?.decisionText ?? undefined;
   const parsed = parseUnit(unit.text);
   row.parsed = parsed;
@@ -296,6 +308,7 @@ for (const p of procedures) {
       !/namentlich/i.test(callOf(unit.text)) ||
       docsIn(callOf(row.decisionText)).some((n) => n === d.beNumber || mainDocs.includes(n)),
     // über eine Überweisung abgestimmt, nicht in der Sache
+    keineWiederholung: !repeated(after),
     sachabstimmung: !/Überweisung/.test(row.decisionText.slice(0, row.decisionText.indexOf('?') + 1)),
   };
   row.checks = checks;

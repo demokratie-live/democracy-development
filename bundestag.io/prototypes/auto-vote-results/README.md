@@ -18,6 +18,7 @@ Phase 0 aus [`docs/auto-vote-results-plan.md`](../../docs/auto-vote-results-plan
    - Bei Gesetzen ist die Schlussabstimmung gefunden.
    - Der Aufruf der Abstimmung gehört zum Vorgang: Er nennt die Vorlage selbst oder zumindest keine fremde Drucksache und keinen anderen Buchstaben. War vorher von einer namentlichen Abstimmung die Rede, muss er die Vorlage nennen.
    - Abgestimmt wurde in der Sache, nicht über eine Überweisung.
+   - Nach dem Ergebnis wird die Abstimmung nicht wiederholt oder korrigiert, und es werden keine Abweichler nachgetragen.
 
    Stimmen zu einer Beschlussempfehlung „ablehnen“ werden auf den Antrag bzw. Gesetzentwurf umgerechnet.
 
@@ -43,9 +44,9 @@ Das Ladeskript fragt api.bundestag.io in kleinen Seiten mit Pausen ab und übers
 | WP 21 ab Juli 2026              |            213 |  177 (83 %) |    177 |          0 |
 | WP 20 bis Januar 2024           |            667 |  372 (56 %) |    355 |         17 |
 | WP 20 ab Februar 2024 (Gruppen) |            227 |   49 (22 %) |     43 |          6 |
-| WP 19                           |           2608 | 1562 (60 %) |   1454 |        108 |
+| WP 19                           |           2608 | 1558 (60 %) |   1451 |        107 |
 
-**Abweichungen:** Alle 131 Abweichungen in WP 19 und 20 wurden gegen das Protokoll geprüft, 130 davon blind (die Prüfer wussten nicht, welche Fassung vom Prototyp stammt), eine von Hand. In allen Fällen stützt das Protokoll den Prototyp. Die Eintragungen waren also falsch und werden in der Redaktion korrigiert. Ein häufiges Muster (37 Fälle): Die Stimmen zur Beschlussempfehlung wurden gespeichert, ohne „Ergebnis umdrehen“.
+**Abweichungen:** Alle 131 Abweichungen in WP 19 und 20 wurden gegen das Protokoll geprüft, 130 davon blind (die Prüfer wussten nicht, welche Fassung vom Prototyp stammt), eine von Hand. In 130 Fällen stützte das Protokoll den Prototyp, die Eintragungen waren falsch und sind korrigiert. Einmal (261345) lag der Prototyp falsch: Das Präsidium hat die Abstimmung nach dem Ergebnis wiederholt, und die blinde Prüfung sah nur den Ausschnitt bis zum ersten Ergebnis. Seitdem prüft der Prototyp auch den Text danach; der Fall ist nicht mehr abgedeckt. Ein häufiges Muster (37 Fälle): Die Stimmen zur Beschlussempfehlung wurden gespeichert, ohne „Ergebnis umdrehen“.
 
 **Sauberer Test:** Der erste Lauf auf WP 19 lief mit eingefrorenem Parser, bevor irgendeine Regel an WP 19 angepasst wurde. Ergebnis: 1589 abgedeckt, 116 Abweichungen, davon 7 Fehler des Prototyps (0,4 % der abgedeckten). Diese Fälle schließen die Prüfungen inzwischen aus. Die Zahlen oben für WP 20 und 21 sind nach Anpassungen an genau diesen Daten entstanden und daher eher optimistisch.
 
