@@ -14,7 +14,7 @@ import {
   type Protocol,
 } from './protocol.ts';
 import { collectStatusItems, itemsFor, classify, type StatusDecision } from './status.ts';
-import { decisionText, FIRST_QUESTION } from './decision-text.ts';
+import { callOf, decisionText, docsIn, FIRST_QUESTION, ownCall } from './decision-text.ts';
 import {
   splitUnits,
   parseUnit,
@@ -267,7 +267,7 @@ for (const p of procedures) {
     }
     return '';
   })();
-  row.decisionText = decisionText(unit.text, before, d.beNumber);
+  row.decisionText = decisionText(unit.text, { before, beNumber: d.beNumber, docs });
   row.enteredText = p.customData?.voteResults?.decisionText ?? undefined;
   const parsed = parseUnit(unit.text);
   row.parsed = parsed;
@@ -290,6 +290,13 @@ for (const p of procedures) {
     regulaer: !parsed.irregular,
     keinWiderspruch: !parsed.conflict && !parsed.summaryMismatch,
     schlussabstimmung: finalVoteOk(p, unit.text, d),
+    eigeneVorlage: ownCall(row.decisionText, mainDocs, d.beNumber, d.buchstabe),
+    // war vor dem Aufruf von einer namentlichen Abstimmung die Rede, muss der Aufruf die Vorlage selbst nennen
+    keineNamentliche:
+      !/namentlich/i.test(callOf(unit.text)) ||
+      docsIn(callOf(row.decisionText)).some((n) => n === d.beNumber || mainDocs.includes(n)),
+    // über eine Überweisung abgestimmt, nicht in der Sache
+    sachabstimmung: !/Überweisung/.test(row.decisionText.slice(0, row.decisionText.indexOf('?') + 1)),
   };
   row.checks = checks;
   row.stage = Object.values(checks).every(Boolean) ? 'abgedeckt' : 'Prüfung fehlgeschlagen';

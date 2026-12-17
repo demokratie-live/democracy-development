@@ -16,6 +16,8 @@ Phase 0 aus [`docs/auto-vote-results-plan.md`](../../docs/auto-vote-results-plan
    - Die Abstimmung verläuft regulär, ohne Nachfragen.
    - Frage/Antwort und Schlusssatz widersprechen sich nicht.
    - Bei Gesetzen ist die Schlussabstimmung gefunden.
+   - Der Aufruf der Abstimmung gehört zum Vorgang: Er nennt die Vorlage selbst oder zumindest keine fremde Drucksache und keinen anderen Buchstaben. War vorher von einer namentlichen Abstimmung die Rede, muss er die Vorlage nennen.
+   - Abgestimmt wurde in der Sache, nicht über eine Überweisung.
 
    Stimmen zu einer Beschlussempfehlung „ablehnen“ werden auf den Antrag bzw. Gesetzentwurf umgerechnet.
 
@@ -49,27 +51,28 @@ Das Ladeskript fragt api.bundestag.io in kleinen Seiten mit Pausen ab und übers
 
 ## Beschlusstext
 
-Der Text wird so geschnitten wie in der Korrekturliste vom Dezember 2026, die die Redaktion abgenommen hat:
+Der Text wird geschnitten wie in der Korrekturliste vom Dezember 2026, die die Redaktion abgenommen hat, plus dem einleitenden Satz:
 
 - **Anfang:** der ganze Satz, der die Abstimmung aufruft, also der letzte Aufruf vor der ersten Abstimmungsfrage („Der Ausschuss für … empfiehlt unter Buchstabe a …“, „Dritte Beratung und Schlussabstimmung.“, „Wir kommen zur Abstimmung über …“). Nie mitten im Satz und nie mitten in der Überschrift des Tagesordnungspunkts. Gibt es keinen Aufruf, beginnt der Text mit der Frage („Wer stimmt für diesen Antrag?“).
-- **Buchstaben:** Beginnt der Satz mit „Unter Buchstabe c empfiehlt der Ausschuss …“, wird der allgemeine Aufruf derselben Beschlussempfehlung aus dem Protokoll davor gestellt, getrennt durch „[…]“. Das gilt nur, wenn dieser Aufruf die Drucksache der Beschlussempfehlung nennt und keinen anderen Buchstaben, Antrag oder Gesetzentwurf. Gibt es keinen solchen Aufruf, bleibt der Satz mit „Unter Buchstabe …“ stehen.
-- **Ende:** der Ergebnissatz. Zwischenrufe werden entfernt, sonst nichts gekürzt.
+- **Einleitender Satz:** Steht direkt vor der Empfehlung des Ausschusses ein Satz wie „Wir kommen zur Abstimmung über die Beschlussempfehlung … zu dem Antrag … mit dem Titel „…“.“, gehört er dazu. Er darf keine fremde Drucksache nennen. Die Nummer des Tagesordnungspunkts davor bleibt weg.
+- **Buchstaben:** Beginnt der Text danach noch mit „Unter Buchstabe c empfiehlt der Ausschuss …“, wird der allgemeine Aufruf derselben Beschlussempfehlung aus dem Protokoll davor gestellt, getrennt durch „[…]“. Das gilt nur, wenn dieser Aufruf die Drucksache der Beschlussempfehlung nennt und keinen anderen Buchstaben, Antrag oder Gesetzentwurf. Sonst bleibt der Satz mit „Unter Buchstabe …“ stehen.
+- **Ende:** der Ergebnissatz. Zwischenrufe und Fußnotenverweise werden entfernt, sonst nichts gekürzt.
 
-Die Tests in `test/decision-text.test.ts` halten diese Regeln an Protokollstellen aus der Liste fest. Von den 133 Ausschnitten der Liste schneidet der Parser 130 gleich. Bei zwei weiteren findet er einen besseren Aufruf bzw. folgt der Redaktion: einmal stellt er den Aufruf der Beschlussempfehlung voran, wo die Liste noch mit „Unter Buchstabe“ beginnt, und einmal beginnt er ohne Aufruf an der Frage statt an der Überschrift. Den dritten deckt der Prototyp nicht mehr ab.
+Die Tests in `test/decision-text.test.ts` halten diese Regeln an Protokollstellen fest. Von den 133 Ausschnitten der Liste schneidet der Parser 91 gleich und 40 nur mit dem einleitenden Satz davor. Einer beginnt ohne Aufruf an der Frage statt an der Überschrift, einen deckt der Prototyp nicht mehr ab.
 
 Zum Vergleich: die Texte, die die Redaktion bisher gespeichert hat, bei abgedeckten Vorgängen (Leerzeichen, Striche und Anführungszeichen vereinheitlicht):
 
 |       | abgedeckt mit Text |     gleich | gleicher Anfang | gleiches Ende |
 | ----- | -----------------: | ---------: | --------------: | ------------: |
-| WP 21 |                371 | 182 (49 %) |      211 (57 %) |    344 (93 %) |
-| WP 20 |                422 | 169 (40 %) |      238 (56 %) |    357 (85 %) |
-| WP 19 |               1562 | 741 (47 %) |      912 (58 %) |   1305 (84 %) |
+| WP 21 |                371 | 215 (58 %) |      245 (66 %) |    344 (93 %) |
+| WP 20 |                422 | 120 (28 %) |      157 (37 %) |    357 (85 %) |
+| WP 19 |               1562 | 469 (30 %) |      578 (37 %) |   1305 (84 %) |
 
-Die meisten Unterschiede liegen am Anfang (WP 21):
+In WP 19 und 20 hat die Redaktion den einleitenden Satz meist weggelassen, in WP 21 meist mitgenommen (77 von 113 Fällen, in denen es ihn gibt). Die übrigen Unterschiede in WP 21:
 
-- In 111 Fällen beginnt die Redaktion einen Satz früher, meist mit „Wir kommen zur Abstimmung über die Beschlussempfehlung … zu dem Antrag … mit dem Titel …“ vor „Der Ausschuss empfiehlt …“.
-- 35 gespeicherte Texte beginnen mit „und Schlussabstimmung.“, ein abgeschnittenes „Dritte Beratung und Schlussabstimmung.“.
-- 6 hängen „Damit entfällt nach unserer Geschäftsordnung die weitere Beratung.“ an.
+- 44 gespeicherte Texte beginnen mit einem abgeschnittenen „und Schlussabstimmung.“ oder „dritten Beratung und Schlussabstimmung.“.
+- 29 beginnen früher, bei Gesetzen oft mit der ganzen zweiten Beratung.
+- 12 hängen „Damit entfällt nach unserer Geschäftsordnung die weitere Beratung.“ an, 11 beginnen mit der Nummer des Tagesordnungspunkts.
 
 Die abweichenden Fälle stehen in `out/beschlusstext-wpN.csv`. Damit lässt sich die Regel nachschärfen. Später können abgenommene Texte in Stufe 2 als Beispiele im Prompt dienen.
 
@@ -77,6 +80,7 @@ Die abweichenden Fälle stehen in `out/beschlusstext-wpN.csv`. Damit lässt sich
 
 - Etwa 40 % der Abstimmungen bleiben offen. Die Gründe: meist unvollständige Antworten („Wer stimmt dagegen? – Wer enthält sich? –“ ohne Fraktionen und ohne vollständigen Schlusssatz), dann fehlgeschlagene Prüfungen oder eine Statuszeile, die keine Sachabstimmung zeigt. Für diese Fälle ist Stufe 2 gedacht: ein Claude-Aufruf auf den Ausschnitt, mit denselben Prüfungen.
 - Die blinde Prüfung sah nur den Ausschnitt, den der Prototyp gewählt hatte. Hätte er die falsche Abstimmung erwischt, wäre das dort nicht aufgefallen. Dagegen prüft er Buchstabe und Drucksache.
+- Verglichen werden nur Vorgänge mit Eintragung. Von den neun abgedeckten Vorgängen ohne Eintragung waren vier falsch gewählt: Über den Vorgang wurde namentlich abgestimmt, und die Einheit enthielt die anschließende Abstimmung per Handzeichen über etwas anderes. Die Prüfung des Aufrufs schließt sie jetzt aus. Vorgänge ohne Eintragung sind aber gerade die, die automatisch gefüllt werden sollen, und sie sind oft ungewöhnlich. Vorschläge sollten dort zuerst von Hand bestätigt werden.
 - Fraktionen, Gruppen und Sitzzahlen sind je Zeitraum fest hinterlegt (`src/votes.ts`). Fraktionslose werden nicht erfasst. In WP 20 ab Februar 2024 haben die Eintragungen meist kein Feld für das BSW; verglichen werden nur die eingetragenen Fraktionen.
 - Die Statuszeilen sind Voraussetzung. Ändert sich ihr Format, sinkt die Abdeckung, ohne dass Fehler entstehen.
 - Neu geladene Daten können leicht andere Zahlen ergeben: Eintragungen werden korrigiert, und einige Protokolle aus WP 19/20 lagen bei der Messung nur in der vorläufigen Fassung vor.

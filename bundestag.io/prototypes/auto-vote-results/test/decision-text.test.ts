@@ -1,7 +1,8 @@
-// Schnitt des Beschlusstexts, wie in der Korrekturliste vom Dezember 2026 festgelegt (Protokollstellen aus WP 19).
+// Schnitt des Beschlusstexts (Regeln aus der Korrekturliste vom Dezember 2026, dazu der einleitende Satz) und die Prüfung,
+// ob der Aufruf zum Vorgang gehört. Protokollstellen aus WP 19 bis 21, in Klammern Wahlperiode/Sitzung.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decisionText } from '../src/decision-text.ts';
+import { decisionText, ownCall } from '../src/decision-text.ts';
 
 const VOTE =
   'Wer stimmt für diese Beschlussempfehlung? – Wer stimmt dagegen? – Wer enthält sich? – Dann ist diese Beschlussempfehlung bei Enthaltung der Fraktion Bündnis 90/Die Grünen gegen die Stimmen der Fraktionen der FDP und der Linken mit den Stimmen der übrigen Fraktionen des Hauses angenommen.';
@@ -26,27 +27,27 @@ test('"Unter Buchstabe g empfiehlt der Ausschuss …": Aufruf derselben Beschlus
   const before =
     'Wir setzen die Abstimmungen zu der Beschlussempfehlung des Ausschusses für Bau, Wohnen, Stadtentwicklung und Kommunen auf Drucksache 19/29396 fort. Unter Buchstabe f seiner Beschlussempfehlung empfiehlt der Ausschuss die Ablehnung des Antrags der Fraktion der FDP auf Drucksache 19/26190. Wer stimmt für diese Beschlussempfehlung? – Die Beschlussempfehlung ist angenommen.';
   assert.equal(
-    decisionText(unit, before, '19/29396'),
+    decisionText(unit, { before, beNumber: '19/29396' }),
     `Wir setzen die Abstimmungen zu der Beschlussempfehlung des Ausschusses für Bau, Wohnen, Stadtentwicklung und Kommunen auf Drucksache 19/29396 fort. […] ${unit}`,
   );
   // nicht bei einer anderen Beschlussempfehlung und nicht, wenn der Aufruf einen anderen Antrag nennt
-  assert.equal(decisionText(unit, before, '19/11111'), unit);
+  assert.equal(decisionText(unit, { before, beNumber: '19/11111' }), unit);
   assert.equal(
-    decisionText(
-      unit,
-      'Wir kommen zur Abstimmung über die Beschlussempfehlung des Ausschusses für Bau, Wohnen, Stadtentwicklung und Kommunen zu dem Antrag der Fraktion der AfD mit dem Titel „Anpassung der Musterbauordnung“.',
-    ),
+    decisionText(unit, {
+      before:
+        'Wir kommen zur Abstimmung über die Beschlussempfehlung des Ausschusses für Bau, Wohnen, Stadtentwicklung und Kommunen zu dem Antrag der Fraktion der AfD mit dem Titel „Anpassung der Musterbauordnung“. Wer stimmt dafür? – Die Beschlussempfehlung ist angenommen.',
+    }),
     unit,
   );
 });
 
 test('Fußnote ohne Leerzeichen vor dem Aufruf wird abgeschnitten (20/66)', () => {
   const unit = `Unter Buchstabe e empfiehlt der Ausschuss die Ablehnung des Antrages der Fraktion Die Linke auf Drucksache 20/3901. ${VOTE}`;
-  const t = decisionText(
-    unit,
-    'Das Ergebnis der Abstimmung wird Ihnen später bekannt gegeben.2 Ergebnis Seite 7493 C Wir setzen nun die Abstimmung zur Beschlussempfehlung des Ausschusses für Arbeit und Soziales auf Drucksache 20/4360 fort.',
-    '20/4360',
-  );
+  const t = decisionText(unit, {
+    before:
+      'Das Ergebnis der Abstimmung wird Ihnen später bekannt gegeben.2 Ergebnis Seite 7493 C Wir setzen nun die Abstimmung zur Beschlussempfehlung des Ausschusses für Arbeit und Soziales auf Drucksache 20/4360 fort.',
+    beNumber: '20/4360',
+  });
   assert.match(t, /^Wir setzen nun die Abstimmung zur Beschlussempfehlung/);
 });
 
@@ -65,4 +66,67 @@ test('Schlussabstimmung: ab "Dritte Beratung und Schlussabstimmung.", Zwischenru
     t,
     'Dritte Beratung und Schlussabstimmung. Ich bitte diejenigen, die dem Gesetzentwurf zustimmen wollen, sich zu erheben. – Das sind die Koalitionsfraktionen. Wer stimmt dagegen? – Das ist die AfD. Wer enthält sich? – Grüne und Linke. Der Gesetzentwurf ist angenommen.',
   );
+});
+
+test('einleitender Satz direkt vor der Empfehlung gehört dazu, auch nach "– " (21/22)', () => {
+  const unit =
+    'Danke sehr. – Wir kommen zur Abstimmung über die Beschlussempfehlung des Finanzausschusses zu dem Antrag der Fraktion Die Linke mit dem Titel „Mehrwertsteuer auf Grundnahrungsmittel, Hygieneprodukte und auf Bus und Bahn“ abschaffen. Der Ausschuss empfiehlt in seiner Beschlussempfehlung auf Drucksache 21/1583, den Antrag der Fraktion Die Linke auf Drucksache 21/135 abzulehnen. Wer stimmt für diese Beschlussempfehlung? – Gegenprobe! – Enthaltungen? – Die Beschlussempfehlung ist mit den Stimmen der Fraktionen der CDU/CSU, SPD und AfD angenommen worden bei Ablehnung der Linken und Enthaltung der Grünen.';
+  assert.match(
+    decisionText(unit, { docs: ['21/135', '21/1583'] }),
+    /^Wir kommen zur Abstimmung über die Beschlussempfehlung des Finanzausschusses zu dem Antrag der Fraktion Die Linke mit dem Titel „Mehrwertsteuer[^“]*“ abschaffen\. Der Ausschuss empfiehlt/,
+  );
+  // nicht, wenn der Satz eine fremde Drucksache nennt
+  assert.match(
+    decisionText(unit.replace('Finanzausschusses', 'Finanzausschusses auf Drucksache 21/999'), {
+      docs: ['21/135', '21/1583'],
+    }),
+    /^Der Ausschuss empfiehlt/,
+  );
+});
+
+test('"Der Innenausschuss empfiehlt …" ist ein Aufruf, die Überschrift "Zweite und dritte Beratung" nicht (21/47)', () => {
+  const t = decisionText(
+    'Ich rufe auf Tagesordnungspunkt 35b: Zweite und dritte Beratung des von den Abgeordneten Stephan Brandner, Adam Balten, Marc Bernhard, weiteren Abgeordneten und der Fraktion der AfD eingebrachten Entwurfs eines Gesetzes zur Einführung der Haftung von Bundesministern bei Amtspflichtverletzungen Drucksache 21/332 Beschlussempfehlung und Bericht des Innenausschusses (4. Ausschuss) Drucksache 21/2926 Der Innenausschuss empfiehlt in seiner Beschlussempfehlung auf der Drucksache 21/2926, den Gesetzentwurf der Fraktion der AfD auf Drucksache 21/332 abzulehnen. Ich bitte diejenigen, die dem Gesetzentwurf zustimmen wollen, um das Handzeichen. – Das ist die AfD-Fraktion. Wer stimmt dagegen? – Das sind alle anderen. Wer möchte sich enthalten? – Das ist niemand. Damit ist der Gesetzentwurf in seiner zweiten Beratung abgelehnt.',
+  );
+  assert.match(t, /^Der Innenausschuss empfiehlt in seiner Beschlussempfehlung/);
+});
+
+test('"Wir kommen zur dritten Beratung und Schlussabstimmung." als ganzer Satz (21/14)', () => {
+  const t = decisionText(
+    'Wir kommen zur dritten Beratung und Schlussabstimmung. Ich bitte diejenigen, die dem Gesetzentwurf zustimmen wollen, sich zu erheben. – Union, AfD und SPD. Nun mögen sich diejenigen erheben, die dagegen stimmen wollen. – Das ist die Fraktion Die Linke. Und diejenigen sollen sich erheben, die sich enthalten wollen. – Das sind Bündnis 90/Die Grünen. Damit ist der Gesetzentwurf angenommen.',
+  );
+  assert.match(t, /^Wir kommen zur dritten Beratung und Schlussabstimmung\. Ich bitte/);
+});
+
+test('Aufruf gehört zum Vorgang: eigene Vorlage genannt, sonst keine fremde Drucksache und kein anderer Buchstabe', () => {
+  // 19/229: namentliche Abstimmung über 19/28804, danach Handzeichen über einen anderen Antrag
+  assert.equal(
+    ownCall(
+      'Wir kommen nun zur Abstimmung über die Beschlussempfehlung des Auswärtigen Ausschusses zu dem Antrag der Fraktion Bündnis 90/Die Grünen mit dem Titel „Neuausrichtung der europäischen und deutschen Sahelpolitik“. Der Ausschuss empfiehlt in seiner Beschlussempfehlung auf Drucksache 19/27268, den Antrag der Fraktion Bündnis 90/Die Grünen auf Drucksache 19/23986 abzulehnen. Wer stimmt für diese Beschlussempfehlung? – Die Beschlussempfehlung ist angenommen.',
+      ['19/28804'],
+      '19/29433',
+    ),
+    false,
+  );
+  // 19/160: Buchstabe g gesucht, Buchstabe h derselben Beschlussempfehlung erwischt
+  assert.equal(
+    ownCall(
+      'Wir setzen jetzt die Abstimmung zu der Beschlussempfehlung des Ausschusses für Arbeit und Soziales auf der Drucksache 19/19204 fort. Der Ausschuss empfiehlt unter Buchstabe h seiner Beschlussempfehlung die Ablehnung des Antrags der Fraktion Bündnis 90/Die Grünen auf der Drucksache 19/18939. Wer stimmt für diese Beschlussempfehlung?',
+      ['19/18705'],
+      '19/19204',
+      'g',
+    ),
+    false,
+  );
+  // 19/236: Antrag genannt, Buchstabe und Beschlussempfehlung weichen von der Statuszeile ab
+  assert.equal(
+    ownCall(
+      'Der Ausschuss empfiehlt unter Buchstabe c seiner Beschlussempfehlung auf Drucksache 19/31011, den Antrag der Fraktion der FDP auf Drucksache 19/27120 abzulehnen. Wer stimmt für diese Beschlussempfehlung?',
+      ['19/27120'],
+      '19/31012',
+      'b',
+    ),
+    true,
+  );
+  assert.equal(ownCall('Dritte Beratung und Schlussabstimmung. Ich bitte diejenigen, …', ['21/319'], '21/639'), true);
 });
