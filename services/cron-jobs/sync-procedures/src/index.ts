@@ -192,6 +192,16 @@ const importProcedures = async (bIoProcedure: ProcedureUpdates_procedureUpdates_
     importProcedure.voteYear = moment(bIoProcedure.voteDate).year(); // eslint-disable-line no-param-reassign
   }
 
+  // An editor removed a wrong result: drop it here too. Without a result nothing is copied over,
+  // so the old one would stay in the app otherwise
+  const voteResultsRemovedByHand =
+    !voteResults && Boolean(bIoProcedure.customData?.voteResultsRemovedAt);
+
+  const unset = {
+    ...(voteDateRemovedByHand ? { voteDate: 1, voteWeek: 1, voteYear: 1, sessionTOPHeading: 1 } : {}),
+    ...(voteResultsRemovedByHand ? { voteResults: 1 } : {}),
+  };
+
   const oldProcedure = await ProcedureModel.findOne({
     procedureId: nullToUndefined(bIoProcedure.procedureId),
   });
@@ -202,9 +212,7 @@ const importProcedures = async (bIoProcedure: ProcedureUpdates_procedureUpdates_
 
   return ProcedureModel.findOneAndUpdate(
     { procedureId: importProcedure.procedureId },
-    voteDateRemovedByHand
-      ? { $set: changes, $unset: { voteDate: 1, voteWeek: 1, voteYear: 1, sessionTOPHeading: 1 } }
-      : changes,
+    Object.keys(unset).length > 0 ? { $set: changes, $unset: unset } : changes,
     {
       upsert: true,
       new: true,

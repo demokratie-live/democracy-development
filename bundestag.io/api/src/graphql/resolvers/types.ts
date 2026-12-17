@@ -386,6 +386,7 @@ export type ProcedureCustomData = {
   voteResults?: Maybe<VoteResults>;
   namedPoll?: Maybe<ProcedureNamedPoll>;
   clearedVoteDates?: Maybe<Array<Maybe<Scalars['Date']>>>;
+  voteResultsRemovedAt?: Maybe<Scalars['Date']>;
 };
 
 export type ProcedureNamedPoll = {
@@ -490,6 +491,7 @@ export type Mutation = {
   setProcedureNamedPoll?: Maybe<Procedure>;
   clearProcedureVoteDate?: Maybe<Procedure>;
   restoreProcedureVoteDate?: Maybe<Procedure>;
+  removeProcedureVoteResults?: Maybe<Procedure>;
   scrapeProcedures?: Maybe<Scalars['Boolean']>;
   signIn?: Maybe<User>;
 };
@@ -517,6 +519,10 @@ export type MutationClearProcedureVoteDateArgs = {
 };
 
 export type MutationRestoreProcedureVoteDateArgs = {
+  procedureId: Scalars['String'];
+};
+
+export type MutationRemoveProcedureVoteResultsArgs = {
   procedureId: Scalars['String'];
 };
 
@@ -1259,6 +1265,7 @@ export type ProcedureCustomDataResolvers<
     ParentType,
     ContextType
   >;
+  voteResultsRemovedAt?: Resolver<Maybe<ResolversTypes['Date']>, ParentType, ContextType>;
   __isTypeOf?: IsTypeOfResolverFn<ParentType>;
 };
 
@@ -1423,6 +1430,12 @@ export type MutationResolvers<
     ParentType,
     ContextType,
     RequireFields<MutationRestoreProcedureVoteDateArgs, 'procedureId'>
+  >;
+  removeProcedureVoteResults?: Resolver<
+    Maybe<ResolversTypes['Procedure']>,
+    ParentType,
+    ContextType,
+    RequireFields<MutationRemoveProcedureVoteResultsArgs, 'procedureId'>
   >;
   scrapeProcedures?: Resolver<
     Maybe<ResolversTypes['Boolean']>,

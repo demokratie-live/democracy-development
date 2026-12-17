@@ -64,6 +64,13 @@ export interface IProcedure extends MDocument, SchemaTimestampsConfig {
      * vote date at least one day after all of them; undo puts back the latest one.
      */
     clearedVoteDates?: Date[] | null;
+    /**
+     * Last time an editor removed a wrong result in the admin. sync-procedures then removes the
+     * result in the app too, as long as no new one is entered.
+     */
+    voteResultsRemovedAt?: Date | null;
+    /** removed results with the time of removal, to put one back by hand after a mistake */
+    removedVoteResults?: (NonNullable<IProcedure['customData']>['voteResults'] & { removedAt: Date })[] | null;
   };
 }
 
@@ -172,6 +179,8 @@ const ProcedureSchema = new Schema(
         swap: { type: Boolean, es_indexed: false },
       },
       clearedVoteDates: { type: [Date], default: undefined, es_indexed: false },
+      voteResultsRemovedAt: { type: Date, es_indexed: false },
+      removedVoteResults: { type: [Schema.Types.Mixed], default: undefined, es_indexed: false },
     },
   },
   { timestamps: true },

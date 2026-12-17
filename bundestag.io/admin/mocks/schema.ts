@@ -14,6 +14,7 @@ import {
   setNamedPoll,
   clearVoteDate,
   restoreVoteDate,
+  removeVoteResults,
 } from './db';
 
 const SDL_DIR = path.resolve(__dirname, '../../api/src/graphql/schemas');
@@ -66,6 +67,7 @@ const rootValue = {
   setProcedureNamedPoll: (args: Parameters<typeof setNamedPoll>[0]) => setNamedPoll(args),
   clearProcedureVoteDate: (args: Parameters<typeof clearVoteDate>[0]) => clearVoteDate(args),
   restoreProcedureVoteDate: (args: Parameters<typeof restoreVoteDate>[0]) => restoreVoteDate(args),
+  removeProcedureVoteResults: (args: Parameters<typeof removeVoteResults>[0]) => removeVoteResults(args),
 };
 
 export const execute = (query: string, variables?: Record<string, unknown>) =>

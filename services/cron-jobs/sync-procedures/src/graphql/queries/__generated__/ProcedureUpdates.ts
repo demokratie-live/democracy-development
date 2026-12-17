@@ -62,6 +62,7 @@ export interface ProcedureUpdates_procedureUpdates_procedures_customData_voteRes
 export interface ProcedureUpdates_procedureUpdates_procedures_customData {
   __typename: "ProcedureCustomData";
   clearedVoteDates: (any | null)[] | null;
+  voteResultsRemovedAt: any | null;
   voteResults: ProcedureUpdates_procedureUpdates_procedures_customData_voteResults | null;
 }
 

@@ -50,6 +50,7 @@ export default gql`
         voteEnd
         customData {
           clearedVoteDates
+          voteResultsRemovedAt
           voteResults {
             yes
             no
