@@ -1,10 +1,11 @@
 /**
  * Service configuration from environment variables (ConfigMap/Secret).
  *
- * `loadDonationConfig` is a pure function so it can be tested without a process environment. With
- * `DONATIONS_ENABLED=true` missing or invalid values abort the start (fail fast) and every problem
- * is reported by name. Without it the service runs in kill-switch mode: `/config` reports
- * `enabled: false`, payment endpoints answer 503.
+ * `loadDonationConfig` is a pure function so it can be tested without a process environment. Invalid
+ * values always abort the start (fail fast), every problem reported by name. Missing values abort it
+ * when they are needed: the values for managing and the webhook as soon as `STRIPE_SECRET_KEY` is set,
+ * the values for new donations with `DONATIONS_ENABLED=true`. Without that flag the service runs in
+ * kill-switch mode: `/config` reports `enabled: false`, payment endpoints answer 503.
  */
 
 export type DonationInterval = 'one_time' | 'monthly';

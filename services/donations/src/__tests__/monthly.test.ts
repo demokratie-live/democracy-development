@@ -277,3 +277,130 @@ describe('POST /donations/v1/monthly', () => {
     await expectError(await post(), 502, 'stripe_error');
   });
 });
+
+describe('POST /donations/v1/monthly: ersetzen, Geschwister, Wiederholungen', () => {
+  const sibling = (id: string, overrides: Record<string, unknown> = {}) => ({
+    id,
+    status: 'active',
+    metadata: ownMetadata,
+    cancel_at_period_end: false,
+    cancel_at: null,
+    ...overrides,
+  });
+  const intent = (status: string) => ({ data: [{ payment: { payment_intent: { status } } }] });
+
+  it('fragt nur nicht gekündigte Dauerspenden des Customers ab', async () => {
+    const stripe = fakeStripe({ status: 'canceled' });
+    expect((await (await start(stripe))(body, knownDonor.headers)).status).toBe(200);
+    expect(stripe.subscriptions.list).toHaveBeenCalledWith({ customer: 'cus_old', limit: 100 });
+  });
+
+  it('legt nach einem bei Stripe gelöschten Customer eine neue an, auch wenn die Liste ihn nicht kennt', async () => {
+    const stripe = fakeStripe({ status: 'canceled' });
+    stripe.subscriptions.list.mockRejectedValueOnce({ code: 'resource_missing' });
+    stripe.customers.update.mockRejectedValueOnce({ code: 'resource_missing' });
+    expect((await (await start(stripe))(body, knownDonor.headers)).status).toBe(200);
+    expect(stripe.subscriptions.create.mock.calls[0][0]).toMatchObject({ customer: 'cus_new' });
+  });
+
+  it('meldet andere Fehler der Liste als stripe_error und legt nichts an', async () => {
+    const stripe = fakeStripe({ status: 'canceled' });
+    stripe.subscriptions.list.mockRejectedValueOnce({ type: 'StripeConnectionError' });
+    await expectError(await (await start(stripe))(body, knownDonor.headers), 502, 'stripe_error');
+    expect(stripe.subscriptions.create).not.toHaveBeenCalled();
+  });
+
+  it('lässt sich nicht von Dauerspenden mit anderem Schlüssel, anderer Herkunft oder ohne Abbuchung sperren', async () => {
+    const stripe = fakeStripe({ status: 'canceled' }, [
+      sibling('sub_foreign', { metadata: { ...ownMetadata, key_hash: testDonor(1).keyHash } }),
+      sibling('sub_donorbox', { metadata: { ...ownMetadata, source: 'donorbox' } }),
+      sibling('sub_unpaid', { status: 'incomplete' }),
+      sibling('sub_expired', { status: 'incomplete_expired' }),
+    ]);
+    expect((await (await start(stripe))(body, knownDonor.headers)).status).toBe(200);
+    expect(stripe.subscriptions.cancel).not.toHaveBeenCalled();
+  });
+
+  it('beendet eine gekündigte, noch laufende mit demselben Schlüssel, nachdem die neue angelegt ist', async () => {
+    const stripe = fakeStripe({ status: 'canceled' }, [sibling('sub_scheduled', { cancel_at_period_end: true })]);
+    expect((await (await start(stripe))(body, knownDonor.headers)).status).toBe(200);
+    expect(stripe.subscriptions.cancel).toHaveBeenCalledWith('sub_scheduled');
+    expect(stripe.subscriptions.cancel.mock.invocationCallOrder[0]).toBeGreaterThan(
+      stripe.subscriptions.create.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('wertet einen Abbruch als erledigt, wenn die alte Dauerspende danach beendet ist', async () => {
+    const stripe = fakeStripe({ cancel_at_period_end: true });
+    stripe.subscriptions.cancel.mockRejectedValueOnce({ code: 'resource_missing' });
+    stripe.subscriptions.retrieve
+      .mockImplementationOnce(async (id: string) => ({
+        id,
+        customer: 'cus_old',
+        status: 'active',
+        metadata: ownMetadata,
+        cancel_at_period_end: true,
+        cancel_at: null,
+      }))
+      .mockImplementationOnce(async (id: string) => ({ id, status: 'canceled' }) as never);
+    expect((await (await start(stripe))(body, knownDonor.headers)).status).toBe(200);
+  });
+
+  it('beendet nichts, wenn Stripe dieselbe Dauerspende erneut ausliefert (wiederholte Anfrage)', async () => {
+    const stripe = fakeStripe({ status: 'incomplete' });
+    stripe.subscriptions.create.mockResolvedValueOnce({
+      id: 'sub_old',
+      status: 'incomplete',
+      items: { data: [{ current_period_end: PERIOD_END }] },
+      latest_invoice: { id: 'in_1', confirmation_secret: { client_secret: 'pi_inv_secret_xyz' } },
+    });
+    const response = await (await start(stripe))(body, knownDonor.headers);
+    expect(response.status).toBe(200);
+    expect((await readJson(response)).subscriptionId).toBe('sub_old');
+    expect(stripe.subscriptions.cancel).not.toHaveBeenCalled();
+  });
+
+  it('ersetzt eine unbezahlte Dauerspende mit abgelehnter Zahlung, erst nach dem Anlegen', async () => {
+    const stripe = fakeStripe({ status: 'incomplete', latest_invoice: 'in_old' });
+    stripe.invoicePayments.list.mockResolvedValue(intent('requires_payment_method'));
+    expect((await (await start(stripe))(body, knownDonor.headers)).status).toBe(200);
+    expect(stripe.invoicePayments.list).toHaveBeenCalledWith({
+      invoice: 'in_old',
+      limit: 1,
+      expand: ['data.payment.payment_intent'],
+    });
+    expect(stripe.subscriptions.cancel).toHaveBeenCalledWith('sub_old');
+    expect(stripe.subscriptions.cancel.mock.invocationCallOrder[0]).toBeGreaterThan(
+      stripe.subscriptions.create.mock.invocationCallOrder[0],
+    );
+  });
+
+  it.each(['processing', 'succeeded'])('ersetzt nichts, solange die erste Zahlung %s ist', async (status) => {
+    const stripe = fakeStripe({ status: 'incomplete', latest_invoice: 'in_old' });
+    stripe.invoicePayments.list.mockResolvedValue(intent(status));
+    await expectError(await (await start(stripe))(body, knownDonor.headers), 409, 'payment_in_progress');
+    expect(stripe.subscriptions.create).not.toHaveBeenCalled();
+  });
+
+  it('sieht eine nicht aufgelöste Zahlung als laufend an', async () => {
+    const stripe = fakeStripe({ status: 'incomplete', latest_invoice: 'in_old' });
+    stripe.invoicePayments.list.mockResolvedValue({ data: [{ payment: { payment_intent: 'pi_1' } }] });
+    await expectError(await (await start(stripe))(body, knownDonor.headers), 409, 'payment_in_progress');
+  });
+
+  it('beendet die neue statt der alten, wenn deren Zahlung inzwischen läuft', async () => {
+    const stripe = fakeStripe({ status: 'incomplete', latest_invoice: 'in_old' });
+    stripe.invoicePayments.list
+      .mockResolvedValueOnce(intent('requires_payment_method'))
+      .mockResolvedValueOnce(intent('processing'));
+    await expectError(await (await start(stripe))(body, knownDonor.headers), 409, 'payment_in_progress');
+    expect(stripe.subscriptions.cancel).toHaveBeenCalledTimes(1);
+    expect(stripe.subscriptions.cancel).toHaveBeenCalledWith('sub_new');
+  });
+
+  it('gibt die neue auch heraus, wenn die unbezahlte alte nicht beendet werden kann (läuft von selbst ab)', async () => {
+    const stripe = fakeStripe({ status: 'incomplete' });
+    stripe.subscriptions.cancel.mockRejectedValueOnce({ type: 'StripeConnectionError' });
+    expect((await (await start(stripe))(body, knownDonor.headers)).status).toBe(200);
+  });
+});

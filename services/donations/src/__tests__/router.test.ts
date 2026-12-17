@@ -24,6 +24,13 @@ describe('Spendendienst', () => {
     expect(body.error.message).toContain('Überweisung');
   });
 
+  it('beantwortet HEAD nicht, damit kein Aufruf ohne Body Stripe erreicht', async () => {
+    const server = await startServer(buildDeps());
+    close = server.close;
+    expect((await fetch(`${server.url}/config`, { method: 'HEAD' })).status).toBe(404);
+    expect((await fetch(`${server.url}/monthly`, { method: 'HEAD' })).status).toBe(404);
+  });
+
   it('läuft ohne jede Konfiguration im ausgeschalteten Zustand', async () => {
     const server = await startServer(buildDeps({}, {}));
     close = server.close;

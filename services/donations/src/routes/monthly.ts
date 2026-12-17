@@ -5,7 +5,7 @@ import { DONATION_SOURCE } from '../constants';
 import { findOwnSubscription, readDonorCredentials, sameHash } from '../donorKey';
 import { DonationError } from '../errors';
 import { chargedAmountCents } from '../fees';
-import { firstPaymentInFlight, idOf, isoDate, isScheduledToEnd } from '../handlers/shared';
+import { cancelNow, idOf, isoDate, isScheduledToEnd, paymentInFlight } from '../handlers/shared';
 import { donationLog } from '../log';
 import { stripeErrorCode, toDonationError } from '../stripeHelpers';
 import { validateDonationRequest, validateIdempotencyKey } from '../validation';
@@ -28,6 +28,33 @@ import { validateDonationRequest, validateIdempotencyKey } from '../validation';
 
 /** Statuses in which Stripe may still charge the donor. */
 const RUNNING = new Set<Stripe.Subscription.Status>(['active', 'trialing', 'past_due', 'unpaid', 'paused']);
+
+/**
+ * Other running subscriptions of the same customer with the same donor key. The app sends only the
+ * subscription it saved last; one it lost (e.g. after restoring an older backup) would otherwise be
+ * charged in addition. Without `status` Stripe lists only subscriptions that are not cancelled.
+ */
+const runningSiblings = async (
+  stripe: Stripe,
+  current: Stripe.Subscription,
+  keyHash: string,
+): Promise<Stripe.Subscription[]> => {
+  let siblings: Stripe.ApiList<Stripe.Subscription>;
+  try {
+    siblings = await stripe.subscriptions.list({ customer: idOf(current.customer) as string, limit: 100 });
+  } catch (error) {
+    // Customer deleted at Stripe: it has no subscriptions left, customerFor creates a new one.
+    if ((error as { code?: string })?.code === 'resource_missing') return [];
+    throw error;
+  }
+  return siblings.data.filter(
+    (other) =>
+      other.id !== current.id &&
+      other.metadata?.source === DONATION_SOURCE &&
+      sameHash(other.metadata?.key_hash, keyHash) &&
+      RUNNING.has(other.status),
+  );
+};
 
 export const monthlyRoute =
   ({ config, stripe }: { config: DonationConfig; stripe: Stripe }) =>
@@ -76,25 +103,9 @@ export const monthlyRoute =
       const current = await findOwnSubscription(stripe, credentials);
       const running = current !== null && RUNNING.has(current.status);
       if (running && !isScheduledToEnd(current)) throw new DonationError('subscription_exists');
-      if (current && (await firstPaymentInFlight(stripe, current))) throw new DonationError('payment_in_progress');
-      // The app sends only the subscription it saved last. Another running one with the same key (e.g.
-      // the app lost the newer number) would otherwise be charged in addition.
-      if (current) {
-        const siblings = await stripe.subscriptions.list({
-          customer: idOf(current.customer) as string,
-          status: 'all',
-          limit: 100,
-        });
-        const duplicate = siblings.data.some(
-          (other) =>
-            other.id !== current.id &&
-            other.metadata?.source === DONATION_SOURCE &&
-            sameHash(other.metadata?.key_hash, credentials.keyHash) &&
-            RUNNING.has(other.status) &&
-            !isScheduledToEnd(other),
-        );
-        if (duplicate) throw new DonationError('subscription_exists');
-      }
+      if (current && (await paymentInFlight(stripe, current))) throw new DonationError('payment_in_progress');
+      const siblings = current ? await runningSiblings(stripe, current, credentials.keyHash) : [];
+      if (siblings.some((other) => !isScheduledToEnd(other))) throw new DonationError('subscription_exists');
 
       subscription = await stripe.subscriptions.create(
         {
@@ -116,23 +127,39 @@ export const monthlyRoute =
         },
         { idempotencyKey: `${idempotencyKey}:subscription` },
       );
+      const created = subscription;
 
-      // Only after the new one exists, so a failed create keeps the old state.
-      // An unpaid attempt is replaced; it would expire on its own after 23 hours anyway.
-      if (current?.status === 'incomplete') {
-        await stripe.subscriptions.cancel(current.id).then(
-          () => donationLog.info('Unbezahlte Dauerspende ersetzt', { stripeId: current.id }),
-          (error: unknown) =>
-            donationLog.warn('Unbezahlte Dauerspende konnte nicht beendet werden', {
-              stripeId: current.id,
-              code: stripeErrorCode(error),
-            }),
-        );
+      // Only after the new one exists, so a failed create keeps the old state. A replayed create (same
+      // Idempotency-Key, the app already sends the new subscription) returns `current` itself.
+      if (current && current.id !== created.id) {
+        if (current.status === 'incomplete') {
+          // The payment sheet may have confirmed the old attempt since the check above.
+          if (await paymentInFlight(stripe, current)) {
+            await cancelNow(stripe, created.id).catch((error: unknown) =>
+              donationLog.warn('Neue Dauerspende konnte nicht beendet werden', {
+                stripeId: created.id,
+                code: stripeErrorCode(error),
+              }),
+            );
+            throw new DonationError('payment_in_progress');
+          }
+          // An unpaid attempt is replaced; it would expire on its own after 23 hours anyway.
+          await cancelNow(stripe, current.id).then(
+            () => donationLog.info('Unbezahlte Dauerspende ersetzt', { stripeId: current.id }),
+            (error: unknown) =>
+              donationLog.warn('Unbezahlte Dauerspende konnte nicht beendet werden', {
+                stripeId: current.id,
+                code: stripeErrorCode(error),
+              }),
+          );
+        }
+        // A cancelled donation that still runs until the end of its period could be reactivated in the
+        // customer portal and would then be charged in addition, so it must end now. If that fails, the
+        // new one is not paid (error to the app); it stays unpaid and expires.
+        if (running) await cancelNow(stripe, current.id);
       }
-      // A cancelled donation that still runs until the end of its period could be reactivated in the
-      // customer portal and would then be charged in addition, so it must end now. If that fails, the
-      // new one is not paid (error to the app); it stays unpaid and expires.
-      if (running) await stripe.subscriptions.cancel(current.id);
+      // The same for cancelled siblings with this key that still run.
+      for (const other of siblings) if (other.id !== created.id) await cancelNow(stripe, other.id);
     } catch (error) {
       if (error instanceof DonationError) throw error;
       donationLog.warn('Dauerspende konnte nicht angelegt werden', { code: stripeErrorCode(error) });

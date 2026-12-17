@@ -273,6 +273,36 @@ describe('DELETE /donations/v1/monthly', () => {
     expect((await readJson(await (await start(stripe))('DELETE'))).status).toBe('canceled');
   });
 
+  it.each(['past_due', 'unpaid'])(
+    'beendet eine überfällige (%s) nicht, solange ein Einzugsversuch läuft',
+    async (status) => {
+      const stripe = fakeStripe(subscription({ status, latest_invoice: { id: 'in_2', status: 'open' } }));
+      stripe.invoicePayments.list.mockResolvedValueOnce({
+        data: [{ payment: { payment_intent: { status: 'processing', last_payment_error: null } } }],
+      } as never);
+      await expectError(await (await start(stripe))('DELETE'), 409, 'payment_in_progress');
+      expect(stripe.subscriptions.cancel).not.toHaveBeenCalled();
+    },
+  );
+
+  it('meldet Erfolg, wenn der Abbruch scheitert, die Dauerspende aber schon beendet ist', async () => {
+    const current = subscription({ status: 'incomplete', latest_invoice: null });
+    const stripe = fakeStripe(current);
+    stripe.subscriptions.cancel.mockRejectedValueOnce({ code: 'resource_missing' });
+    stripe.subscriptions.retrieve
+      .mockResolvedValueOnce(current)
+      .mockResolvedValueOnce({ ...current, status: 'canceled' });
+    const response = await (await start(stripe))('DELETE');
+    expect(response.status).toBe(200);
+    expect((await readJson(response)).status).toBe('canceled');
+  });
+
+  it('meldet einen Fehler, wenn der Abbruch scheitert und die Dauerspende weiterläuft', async () => {
+    const stripe = fakeStripe(subscription({ status: 'incomplete', latest_invoice: null }));
+    stripe.subscriptions.cancel.mockRejectedValueOnce({ type: 'StripeConnectionError' });
+    await expectError(await (await start(stripe))('DELETE'), 502, 'stripe_error');
+  });
+
   it.each([{ cancel_at_period_end: true }, { status: 'canceled' }])('ist wiederholbar (%o)', async (overrides) => {
     const stripe = fakeStripe(subscription(overrides));
     expect((await (await start(stripe))('DELETE')).status).toBe(200);

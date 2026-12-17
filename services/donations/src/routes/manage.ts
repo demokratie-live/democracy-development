@@ -4,7 +4,7 @@ import type { DonationConfig } from '../config';
 import { findOwnSubscription, readDonorCredentials } from '../donorKey';
 import { DonationError } from '../errors';
 import { chargedAmountCents } from '../fees';
-import { firstPaymentInFlight, idOf, isoDate, isScheduledToEnd } from '../handlers/shared';
+import { cancelNow, idOf, isoDate, isScheduledToEnd, paymentInFlight } from '../handlers/shared';
 import { donationLog } from '../log';
 import { stripeErrorCode, toDonationError } from '../stripeHelpers';
 import { validateAmountUpdate, validateIdempotencyKey } from '../validation';
@@ -189,9 +189,9 @@ export const createManageRoutes = ({ config, stripe, portalReturnPath }: ManageD
         donationLog.info('Dauerspende zum Periodenende gekündigt', { stripeId: subscription.id });
         return toStatus(updated);
       }
-      if (await firstPaymentInFlight(stripe, subscription)) throw new DonationError('payment_in_progress');
+      if (await paymentInFlight(stripe, subscription)) throw new DonationError('payment_in_progress');
       if (CANCEL_IMMEDIATELY.has(subscription.status)) {
-        const canceled = await stripe.subscriptions.cancel(subscription.id, { expand: EXPAND });
+        const canceled = await cancelNow(stripe, subscription.id, { expand: EXPAND });
         donationLog.info('Dauerspende sofort beendet', { stripeId: subscription.id });
         return toStatus(canceled);
       }

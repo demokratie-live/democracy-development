@@ -48,7 +48,9 @@ Ohne `STRIPE_SECRET_KEY` läuft der Dienst nur mit Kill-Switch.
 **Fail fast:** Fehlt ein Pflichtwert oder ist irgendein Wert
 ungültig (falsches Präfix, Test- und Live-Schlüssel gemischt, Beträge außerhalb der Grenzen),
 startet der Dienst nicht. Er schreibt jedes Problem einzeln ins Log und endet mit Exit-Code 1.
-Kubernetes lässt dann die alten Pods weiterlaufen.
+Bei einem Rollout lässt Kubernetes dann die alten Pods weiterlaufen. Beim ersten Deploy oder nach
+einem Neustart gibt es keine, dann ist `/donations` nicht erreichbar: Das Secret deshalb erst
+anlegen, wenn alle Werte „mit Key“ in der ConfigMap stehen.
 
 Secret Key und Webhook-Secret gehören in ein Kubernetes-Secret, die übrigen Werte in eine
 ConfigMap. Ins Repo kommen keine echten Schlüssel.
@@ -56,7 +58,8 @@ ConfigMap. Ins Repo kommen keine echten Schlüssel.
 **Proxy und Rate-Limit:** Der Dienst vertraut genau einem Proxy (dem Ingress) und nimmt die
 Client-Adresse aus dessen `X-Forwarded-For`. Je Route, Client und 10 Minuten sind 30 Zahlungsversuche
 bzw. 60 Verwaltungsaufrufe erlaubt. Der Zählerschlüssel ist ein SHA-256-Hash aus Salz und IP (IPv6 auf
-das /56-Netz gekürzt). Die Zähler liegen nur im Speicher, je Pod.
+das /56-Netz gekürzt). Die Zähler liegen nur im Speicher, je Pod: Mit zwei Pods kommt ein Client auf
+bis zu doppelt so viele Versuche.
 
 **Logs:** JSON-Zeilen auf stdout/stderr. Sie enthalten nur Stripe-IDs (`pi_…`, `sub_…`, `evt_…`),
 Event-Typen und Fehlercodes. Keine IP, keine E-Mail-Adresse, keine Namen und keine Request-Bodies.
@@ -199,13 +202,13 @@ Hauptschutz gegen Card-Testing ist Stripe Radar, das Rate-Limit des Dienstes erg
 
 ## 3. Abschalten
 
-| Ziel                            | Vorgehen                                                                | Wirkung                                                                                                                                                                                                                                                  |
-| ------------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Spenden vorübergehend aussetzen | `DONATIONS_ENABLED=false` setzen, Pods neu starten                      | `GET /config` meldet `enabled: false` und keinen Publishable Key. Die App zeigt nur die Bankverbindung. Neue Spenden bekommen `503 donations_disabled`. Der Webhook läuft weiter, und bestehende Dauerspenden lassen sich weiter verwalten und kündigen. |
-| Nur Dauerspenden aussetzen      | `DONATION_MONTHLY_ENABLED=false` setzen, Pods neu starten               | `GET /config` meldet `monthlyEnabled: false`, die App bietet nur Einzelspenden an. Bestehende Dauerspenden laufen weiter und bleiben kündbar.                                                                                                            |
-| Dienst ganz stoppen             | Deployment auf 0 Replicas                                               | Die App erreicht den Dienst nicht und bietet keine In-App-Spende an. Laufende Dauerspenden bucht Stripe weiter ab, kündigen geht dann nur über den Login-Link. Stripe wiederholt Webhooks bis zu drei Tage lang.                                         |
-| Schlüssel kompromittiert        | Schlüssel im Stripe-Dashboard rollen, Secret tauschen, Pods neu starten | Alte Schlüssel sind sofort ungültig.                                                                                                                                                                                                                     |
-| Webhook stilllegen              | Endpoint im Dashboard deaktivieren                                      | Keine Kassenwart-Hinweise mehr im Log und keine Quittungen für Dauerspenden. Zahlungen funktionieren weiter.                                                                                                                                             |
+| Ziel                            | Vorgehen                                                                                                                                                                                               | Wirkung                                                                                                                                                                                                                                                  |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Spenden vorübergehend aussetzen | `DONATIONS_ENABLED=false` setzen, Pods neu starten                                                                                                                                                     | `GET /config` meldet `enabled: false` und keinen Publishable Key. Die App zeigt nur die Bankverbindung. Neue Spenden bekommen `503 donations_disabled`. Der Webhook läuft weiter, und bestehende Dauerspenden lassen sich weiter verwalten und kündigen. |
+| Nur Dauerspenden aussetzen      | `DONATION_MONTHLY_ENABLED=false` setzen, Pods neu starten                                                                                                                                              | `GET /config` meldet `monthlyEnabled: false`, die App bietet nur Einzelspenden an. Bestehende Dauerspenden laufen weiter und bleiben kündbar.                                                                                                            |
+| Dienst ganz stoppen             | `kubectl scale deployment/donations-depl --replicas=0`; hält nur bis zum nächsten Deploy der Stage. Dauerhaft im infrastructure-Repo: production-Component `overlays/production/donations` ausschalten | Die App erreicht den Dienst nicht und bietet keine In-App-Spende an. Laufende Dauerspenden bucht Stripe weiter ab, kündigen geht dann nur über den Login-Link. Stripe wiederholt Webhooks bis zu drei Tage lang.                                         |
+| Schlüssel kompromittiert        | Schlüssel im Stripe-Dashboard rollen, Secret tauschen, Pods neu starten                                                                                                                                | Alte Schlüssel sind sofort ungültig.                                                                                                                                                                                                                     |
+| Webhook stilllegen              | Endpoint im Dashboard deaktivieren                                                                                                                                                                     | Keine Kassenwart-Hinweise mehr im Log und keine Quittungen für Dauerspenden. Zahlungen funktionieren weiter.                                                                                                                                             |
 
 ## 4. Entwicklung
 
