@@ -1,0 +1,19 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: donations
+  labels:
+    app: donations
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: donations.${var.hostname}
+      http:
+        paths:
+          - backend:
+              service:
+                name: donations
+                port:
+                  number: 80
+            path: /donations/
+            pathType: Prefix
