@@ -1,0 +1,14 @@
+{
+  "name": "auto-vote-results-prototype",
+  "private": true,
+  "type": "module",
+  "description": "Prototyp: Fraktionsstimmen nicht-namentlicher Abstimmungen aus Plenarprotokollen lesen und mit den Eintragungen vergleichen (nur lesend)",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "fetch": "node src/fetch-data.ts",
+    "evaluate": "node src/evaluate.ts",
+    "test": "node --test 'test/*.test.ts'"
+  }
+}
