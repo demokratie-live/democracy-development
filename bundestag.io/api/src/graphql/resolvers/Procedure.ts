@@ -559,7 +559,11 @@ const ProcedureResolvers: Resolvers = {
 
       await ProcedureModel.updateOne(
         { procedureId },
-        { $set: { 'customData.namedPoll': { webId: id, setAt: new Date() } } },
+        {
+          $set: { 'customData.namedPoll': { webId: id, setAt: new Date() } },
+          // an assigned poll makes the procedure a named vote, whatever was removed before
+          $unset: { 'customData.namedVoteRemovedAt': 1 },
+        },
       );
       // this poll belongs to the procedure now; polls matched to it automatically before let go
       await NamedPollModel.updateMany(
@@ -617,6 +621,41 @@ const ProcedureResolvers: Resolvers = {
       }
       return ProcedureModel.findOne({ procedureId });
     },
+    removeProcedureNamedVote: async (_parent, { procedureId }, { ProcedureModel }) => {
+      const procedure = await ProcedureModel.findOne({ procedureId });
+      if (!procedure) {
+        throw new Error(`Vorgang ${procedureId} nicht gefunden`);
+      }
+      const webId = procedure.customData?.namedPoll?.webId;
+      if (webId) {
+        throw new Error(
+          `Vorgang ${procedureId} ist Abstimmung ${webId} zugeordnet. Bitte zuerst die Zuordnung entfernen.`,
+        );
+      }
+      if (procedure.customData?.namedVoteRemovedAt) {
+        return procedure;
+      }
+      // only while no poll was assigned meanwhile
+      await ProcedureModel.updateOne(
+        { procedureId, 'customData.namedPoll.webId': null },
+        { $set: { 'customData.namedVoteRemovedAt': new Date() } },
+      );
+      return ProcedureModel.findOne({ procedureId });
+    },
+    restoreProcedureNamedVote: async (_parent, { procedureId }, { ProcedureModel }) => {
+      const procedure = await ProcedureModel.findOne({ procedureId });
+      if (!procedure) {
+        throw new Error(`Vorgang ${procedureId} nicht gefunden`);
+      }
+      if (!procedure.customData?.namedVoteRemovedAt) {
+        return procedure;
+      }
+      await ProcedureModel.updateOne(
+        { procedureId },
+        { $unset: { 'customData.namedVoteRemovedAt': 1 } },
+      );
+      return ProcedureModel.findOne({ procedureId });
+    },
   },
 
   Procedure: {
@@ -629,6 +668,10 @@ const ProcedureResolvers: Resolvers = {
       // assigned by hand in the admin, e.g. when DIP lists the vote as an ordinary one
       if (procedure.customData?.namedPoll?.webId) {
         return true;
+      }
+      // removed by hand in the admin, e.g. when DIP lists a named vote that decided nothing
+      if (procedure.customData?.namedVoteRemovedAt) {
+        return false;
       }
       const namedVote = (procedure.history ?? []).some((h) => {
         if (h.decision) {
