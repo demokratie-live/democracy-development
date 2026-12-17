@@ -30,8 +30,11 @@ Token nur einmal raus, auch wenn sich das Ergebnis später noch ändert.
   bei FCM als JSON-Text. Android nutzt den Kanal `default`, den die App anlegt.
 - Titel und Text laufen über Apple bzw. Google. Deshalb hat das Ergebnis für alle denselben Titel
   („Offizielles Ergebnis zur Abstimmung“), ob jemand abgestimmt hat oder nicht.
-- Die Abstimm-Erinnerungen nennen einen Vorgang, über den das Gerät noch nicht abgestimmt hat.
-  Apple bzw. Google können daraus ablesen, dass dort (noch) keine Stimme abgegeben wurde.
+- Wer welchen Push bekommt, verrät Apple bzw. Google etwas: Ein Ergebnis bekommt nur, wer über den
+  Vorgang abgestimmt hat oder ihm folgt (welches von beiden, bleibt offen). Eine Abstimm-Erinnerung
+  bekommt nur, wer verifiziert ist und dort noch nicht abgestimmt hat. Wie jemand abgestimmt hat,
+  steht in keinem Push. So entschieden am 17.12.2026, mit einem Vermerk in der
+  Datenschutzerklärung (Ziffer 13); wer das ändert, muss den Vermerk anpassen.
 
 ## Tokens
 
